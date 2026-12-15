@@ -10,6 +10,7 @@
 #import "Core/SGLRU.h"
 #import "Core/SGCore.h"
 #import "LyricsSources.h"
+#import "SGLyricsSimplify.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LocalFiles/LocalFiles.h"
 #import "Shared/LocalFiles/LocalLyrics.h"
@@ -199,7 +200,8 @@ NSArray<SGLyricsProvider *> *SGLyricsAllProviders(void) {
             make(@"netease", @"NetEase", @"Word timing, censored", SGNetEaseAsk),
             make(@"lrclib", @"LRCLIB", @"Line timing, open fallback", SGLrcLibAsk),
             make(SGSpicyLyricsKey, @"Spicy Lyrics", @"Community word syncs, your own key", SGSpicyLyricsAsk),
-            make(@"qqmusic", @"QQ Music", @"Line timing, Chinese catalog", SGQQMusicAsk),
+            make(@"qishui", @"Qishui Music", @"Word timing, Chinese catalog", SGQishuiAsk),
+            make(@"qqmusic", @"QQ Music", @"Word timing, Chinese catalog", SGQQMusicAsk),
             make(@"kugou", @"KuGou", @"Word timing, Chinese catalog", SGKuGouAsk),
             make(SGImportedLRCKey, @"Imported LRC", @"Your own .lrc files", SGImportedLRCAsk),
             make(@"genius", @"Genius", @"Untimed, when no other has lyrics", SGGeniusAsk),
@@ -224,12 +226,13 @@ static NSArray<NSString *> *fromLegacyKeys(void) {
     return order;
 }
 
-// With nothing stored and nothing to carry over, every source is on: the user's own files first, word
-// timing ahead of line timing, the two Chinese catalogs once the rest have missed, and Genius's untimed
-// words under everything.
+// With nothing stored and nothing to carry over, every source is on: the user's own files first, then
+// the Chinese catalogs in the order they time a Chinese song best — Qishui, QQ Music, NetEase, KuGou —
+// then the rest as they were, and Genius's untimed words under everything. An order already stored is
+// the user's and is left as it is; Qishui joins it only where they put it on the Lyrics page.
 // Spicy Lyrics passes straight on without its key.
 static NSArray<NSString *> *defaultOrder(void) {
-    return @[SGImportedLRCKey, SGSpicyLyricsKey, @"binilyrics", @"musixmatch", @"unison", @"netease", @"lrclib", @"qqmusic", @"kugou", @"genius"];
+    return @[SGImportedLRCKey, @"qishui", @"qqmusic", @"netease", @"kugou", SGSpicyLyricsKey, @"binilyrics", @"musixmatch", @"unison", @"lrclib", @"genius"];
 }
 
 NSArray<NSString *> *SGLyricsOrder(void) {
@@ -522,6 +525,22 @@ static BOOL settled(SGLyricsWalk *walk) {
     return SGKaraokeLinesTiming(merged.karaokeLines) == SGKaraokeTimingWords;
 }
 
+static void simplifyLine(SGKaraokeLine *line) {
+    for (SGKaraokeWord *word in line.words) word.text = SGLyricsSimplified(word.text);
+    if (line.translation) line.translation = SGLyricsSimplified(line.translation);
+    simplifyLine(line.backing);
+    simplifyLine(line.pronunciation);
+}
+
+void SGLyricsSimplifyResult(SGLyricsResult *result) {
+    for (SGKaraokeLine *line in result.karaokeLines) simplifyLine(line);
+    if (result.texts) {
+        NSMutableArray<NSString *> *texts = [NSMutableArray arrayWithCapacity:result.texts.count];
+        for (NSString *text in result.texts) [texts addObject:SGLyricsSimplified(text) ?: @""];
+        result.texts = texts;
+    }
+}
+
 static void step(SGLyricsWalk *walk) {
     SGLyricsQuery *query = walk.query;
     SGLyricsResult *merged = walk.merged;
@@ -559,6 +578,7 @@ static void step(SGLyricsWalk *walk) {
     }
     NSUInteger failures = atomic_load(&sg_failures);
     provider.ask(query, ^(SGLyricsResult *fresh) {
+        SGLyricsSimplifyResult(fresh);
         learnFrom(query, fresh);
         noteCredit(fresh);
         if ([provider.key isEqualToString:SGImportedLRCKey] && (fresh.karaokeLines.count || fresh.texts.count)) walk.saveAs = nil;
@@ -611,7 +631,8 @@ static void step(SGLyricsWalk *walk) {
 static NSString *cacheOrder(void) {
     NSMutableArray<NSString *> *order = [SGLyricsOrder() mutableCopy];
     [order removeObject:SGImportedLRCKey];
-    return [NSString stringWithFormat:@"%@%@%@", [order componentsJoinedByString:@","],
+    // +hans: lines saved before Traditional read as Simplified are not read back as they were saved.
+    return [NSString stringWithFormat:@"%@%@%@+hans", [order componentsJoinedByString:@","],
             SGFlag(SGKeyLyricsPreferWordTiming, NO) ? @"+words" : @"", SGSpicyLyricsKeySet() ? @"+spicy" : @""];
 }
 

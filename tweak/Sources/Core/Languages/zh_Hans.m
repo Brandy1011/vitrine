@@ -772,6 +772,7 @@ const char *const SGLanguage_zh_Hans[] = {
     "Purple", "紫色",
     "Put FLAC or ALAC files in Files › Spotify › Lossless. A file plays when its title and length match the song and its sound matches what Spotify plays, from about 4 s after the song starts or you seek. Spotify still streams its own copy, at its lowest quality while the next song has a file. Karaoke and speeds other than 1x keep Spotify's sound. Applies after you restart Spotify.", "把 FLAC 或 ALAC 文件放进“文件”›Spotify›Lossless。当文件的标题和时长与歌曲相符，且声音与 Spotify 播放的相符时，就会播放该文件，从歌曲开始或你拖动进度后约 4 秒起。Spotify 仍会流式传输它自己的版本，在下一首歌有文件时音质降到最低。Karaoke 和 1x 以外的速度会保留 Spotify 的声音。在重新启动 Spotify 后生效。",
     "QQ Music", "QQ 音乐",
+    "Qishui Music", "汽水音乐",
     "Queue", "播放队列",
     "Queue & devices", "播放队列和设备",
     "Queue as a bottom sheet", "以底部面板显示播放队列",

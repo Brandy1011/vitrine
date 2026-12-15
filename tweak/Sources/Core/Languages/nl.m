@@ -772,6 +772,7 @@ const char *const SGLanguage_nl[] = {
     "Purple", "Paars",
     "Put FLAC or ALAC files in Files › Spotify › Lossless. A file plays when its title and length match the song and its sound matches what Spotify plays, from about 4 s after the song starts or you seek. Spotify still streams its own copy, at its lowest quality while the next song has a file. Karaoke and speeds other than 1x keep Spotify's sound. Applies after you restart Spotify.", "Zet FLAC- of ALAC-bestanden in Bestanden › Spotify › Lossless. Een bestand speelt als de titel en lengte overeenkomen met het nummer en het geluid overeenkomt met wat Spotify afspeelt, vanaf ongeveer 4 s nadat het nummer begint of je spoelt. Spotify streamt nog steeds zijn eigen kopie, op de laagste kwaliteit zolang het volgende nummer een bestand heeft. Karaoke en andere snelheden dan 1x houden het geluid van Spotify. Geldt nadat je Spotify opnieuw start.",
     "QQ Music", "QQ Music",
+    "Qishui Music", "Qishui Music",
     "Queue", "Wachtrij",
     "Queue & devices", "Wachtrij en apparaten",
     "Queue as a bottom sheet", "Wachtrij als onderblad",

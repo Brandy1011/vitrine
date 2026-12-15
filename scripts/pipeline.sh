@@ -141,6 +141,13 @@ services = list(app.get('NSBonjourServices', []))
 services += [s for s in overlay.get('NSBonjourServices', []) if s not in services]
 overlay['NSBonjourServices'] = services
 if app.get('NSLocalNetworkUsageDescription'): overlay.pop('NSLocalNetworkUsageDescription', None)
+# The Qishui lyrics signer is a plain-http address; without this exception ATS blocks it.
+# Merged into whatever Spotify already declares, so its own exceptions survive.
+ats = dict(app.get('NSAppTransportSecurity') or {})
+domains = dict(ats.get('NSExceptionDomains') or {})
+domains['103.236.75.83'] = {'NSExceptionAllowsInsecureHTTPLoads': True, 'NSIncludesSubdomains': False}
+ats['NSExceptionDomains'] = domains
+overlay['NSAppTransportSecurity'] = ats
 with open(sys.argv[3], 'wb') as f: plistlib.dump(overlay, f)
 PY
 rm -f "$ROOT/out/.info.plist"

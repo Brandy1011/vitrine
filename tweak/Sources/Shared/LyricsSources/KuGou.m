@@ -6,6 +6,7 @@
 #import <zlib.h>
 #import "Core/SGCore.h"
 #import "LyricsSources.h"
+#import "SGLyricsSimplify.h"
 
 static NSString *const kSearch = @"https://krcs.kugou.com/search";
 static NSString *const kDownload = @"https://lyrics.kugou.com/download";
@@ -117,7 +118,7 @@ SGLyricsAsk SGKuGouAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *re
     };
     // KuGou's search finds a Chinese song only by its simplified title; Spotify often has the traditional one. The
     // title goes as Spotify has it first: the simplified form of a Japanese title is not that song's.
-    NSString *simplified = [query.title stringByApplyingTransform:@"Hant-Hans" reverse:NO];
+    NSString *simplified = SGLyricsSimplified(query.title);
     fitting(query.title, query, ^(NSArray<NSDictionary *> *songs) {
         if (songs.count || [simplified isEqualToString:query.title]) use(songs);
         else fitting(simplified, query, use);

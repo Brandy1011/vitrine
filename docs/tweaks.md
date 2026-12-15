@@ -165,9 +165,20 @@ Shared:
                   its pronunciations and translations; its credit, which its terms require, shows whatever Show source
                   says and opens the uploader's and maker's pages from a tap (both looks), its answers and misses are
                   kept per track, a rate limit is waited out and a refused key is left for 10 min, its reason on the
-                  source's row; checked on the Mac against harness/spicy-lyrics/. QQMusic.m (line timed LRC) and KuGou.m (word timed KRC, unpacked with
-                  zlib and read by NetEase.m's parser) for Chinese and other Asian songs, matched by title, singer
-                  and length. A title in traditional characters matches the same title in simplified ones. When Spotify
+                  source's row; checked on the Mac against harness/spicy-lyrics/. Qishui.m (汽水音乐, word timed
+                  KRC-shaped lines from seo_track), QQMusic.m (word timed QRC, deciphered by SGQRCDecrypt.m, the
+                  line timed LRC as its fallback) and KuGou.m (word timed KRC, unpacked with
+                  zlib and read by NetEase.m's parser) for Chinese and other Asian songs, matched by title and singer
+                  (QQ Music and KuGou by length too; Qishui takes a recording only when title and artist both
+                  are the track's). Qishui's search only answers signed in LunaPC form, so it is signed by an
+                  external signer service first (spotifyglass.qishui.signerURL / .signerToken / .signerEnabled
+                  point it elsewhere or turn it off; the default signer is plain http, so pipeline.sh merges
+                  an ATS exception for its address into Spotify's own), and a signed search answered with an
+                  empty body leaves Qishui alone for 10 min. Traditional Chinese in any source's lines reads
+                  as Simplified (SGLyricsSimplify.m, in the walk and in LyricsPick.m's offers), and a title in
+                  traditional characters matches the same title in simplified ones. A fresh install asks the
+                  Chinese catalogs first after the user's own files — Qishui, QQ Music, NetEase, KuGou — then
+                  the rest; an order already stored is left as the user put it. When Spotify
                   names the singer in Latin letters ("JJ Lin") and the source names them in another script
                   (林俊杰), the two names are not compared and the title and length decide (the song's length within 6 s of
                   the track's for QQ Music, 3 s for NetEase, 8 s for KuGou). NetEase.m compares

@@ -181,6 +181,12 @@ extern SGLyricsAsk SGLrcLibAsk;
 extern SGLyricsAsk SGSpicyLyricsAsk;
 extern SGLyricsAsk SGQQMusicAsk;
 extern SGLyricsAsk SGKuGouAsk;
+extern SGLyricsAsk SGQishuiAsk;
+// Traditional Chinese in a source's answer read as Simplified (SGLyricsSimplify.m), the words of
+// every line, its backing and pronunciation, its translation and Spotify's page texts alike, so
+// whichever source answered, the lines show Simplified. The walk and the pick's offers both run
+// their answers through it; a nil answer is left alone.
+void SGLyricsSimplifyResult(SGLyricsResult *result);
 extern SGLyricsAsk SGGeniusAsk;
 // Genius.m. The rows of the lyrics in Genius's embed script, "" between stanzas and the [Chorus]
 // headings left out; nil when the script is not the shape it reads or holds no line.

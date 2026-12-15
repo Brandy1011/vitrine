@@ -773,6 +773,7 @@ const char *const SGLanguage_ru[] = {
     "Purple", "Фиолетовый",
     "Put FLAC or ALAC files in Files › Spotify › Lossless. A file plays when its title and length match the song and its sound matches what Spotify plays, from about 4 s after the song starts or you seek. Spotify still streams its own copy, at its lowest quality while the next song has a file. Karaoke and speeds other than 1x keep Spotify's sound. Applies after you restart Spotify.", "Поместите файлы FLAC или ALAC в папку «Файлы › Spotify › Lossless». Файл воспроизводится, если его название и длительность совпадают с треком, а звук соответствует потоку Spotify (примерно через 4 с после начала или перемотки). Spotify продолжает фоновую загрузку в минимальном качестве, если для следующего трека есть локальный файл. В караоке и при скорости, отличной от 1x, используется звук Spotify. Применяется после перезапуска Spotify.",
     "QQ Music", "QQ Music",
+    "Qishui Music", "Qishui Music",
     "Queue", "Очередь",
     "Queue & devices", "Очередь и устройства",
     "Queue as a bottom sheet", "Очередь в виде нижней панели",
