@@ -526,6 +526,7 @@ static BOOL settled(SGLyricsWalk *walk) {
 }
 
 static void simplifyLine(SGKaraokeLine *line) {
+    if (!line) return;
     for (SGKaraokeWord *word in line.words) word.text = SGLyricsSimplified(word.text);
     if (line.translation) line.translation = SGLyricsSimplified(line.translation);
     simplifyLine(line.backing);
