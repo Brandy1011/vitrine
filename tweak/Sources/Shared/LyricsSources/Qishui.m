@@ -246,11 +246,22 @@ static NSDictionary *bestMatch(NSArray<NSDictionary *> *tracks, NSString *title,
     NSString *wantTitle = normalised(title);
     NSString *wantArtist = normalised(stripped(lead)), *wantFull = normalised(artist);
     if (!wantTitle.length || !(wantArtist.length || wantFull.length)) return nil;
+    // Spotify joins a duet's singers into one string ("銀臨, Aki阿杰") while a catalog often credits
+    // only one of them, so any single singer holding (or held by) the credit fits; the whole joined
+    // string alone would reject every such recording.
+    NSMutableArray<NSString *> *singers = [NSMutableArray array];
+    for (NSString *part in [artist componentsSeparatedByCharactersInSet:
+             [NSCharacterSet characterSetWithCharactersInString:@",、/&"]]) {
+        NSString *singer = normalised(stripped(part));
+        if (singer.length) [singers addObject:singer];
+    }
     NSDictionary *swapped = nil;
     for (NSDictionary *track in tracks) {
         NSString *name = normalised(track[@"name"]), *credited = normalised(track[@"artists"]);
         BOOL titleFits = holds(name, wantTitle) || holds(wantTitle, name);
         BOOL artistFits = holds(credited, wantArtist) || holds(credited, wantFull);
+        for (NSString *singer in singers)
+            if (holds(credited, singer) || holds(singer, credited)) artistFits = YES;
         if (titleFits && artistFits) return track;
         if (!swapped && (holds(name, wantArtist) || holds(wantArtist, name))
             && (holds(credited, wantTitle) || holds(wantTitle, credited)))
@@ -561,7 +572,10 @@ SGLyricsAsk SGQishuiAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *r
     }
     NSMutableArray<NSDictionary *> *forms = [NSMutableArray array];
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    NSString *firstSinger = [lead componentsSeparatedByString:@", "].firstObject;
     for (NSArray<NSString *> *form in @[@[@"title+artist", [NSString stringWithFormat:@"%@ %@", title, lead]],
+                                        @[@"title+first", [NSString stringWithFormat:@"%@ %@",
+                                            SGLyricsSimplified(title), SGLyricsSimplified(firstSinger)]],
                                         @[@"title", title], @[@"artist", lead]]) {
         NSString *keyword = [form[1] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         if (keyword.length && ![seen containsObject:keyword]) {
