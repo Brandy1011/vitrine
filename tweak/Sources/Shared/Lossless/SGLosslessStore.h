@@ -12,4 +12,9 @@ NSString *_Nullable SGLosslessStoreFile(NSString *uri, NSString *title, double d
 BOOL SGLosslessStoreHas(NSString *uri, NSString *title);
 // Main thread. The file matched the track's sound: look it up by the track from now on.
 void SGLosslessStoreRemember(NSString *uri, NSString *path);
+NSDictionary *_Nullable SGLosslessStoreInfo(NSString *fileName);
+void SGLosslessStoreSetInfo(NSString *fileName, NSDictionary *info);
+NSString *SGLosslessCoversDirectory(void);
+void SGLosslessStoreForget(NSString *fileName);
+NSDictionary<NSString *, NSString *> *_Nullable SGLosslessReadTags(NSString *path, NSData *_Nullable *_Nullable cover);
 NS_ASSUME_NONNULL_END

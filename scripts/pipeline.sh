@@ -80,7 +80,14 @@ if [ "$PIXIE" = 1 ]; then
   # Checked before the long build; the injected IPA keeps this executable's UUID, so the build reuses the profile.
   PIXIE_TOOLS="$ROOT/vendor/vitrine-pixie/NativeDownloads/tools"
   PIXIE_PROFILE="$ROOT/out/.pixie-target.json"
-  python3 "$PIXIE_TOOLS/select_target.py" "$IN" --profile-out "$PIXIE_PROFILE" >/dev/null
+  PIXIE_GENERIC=0
+  # A Spotify build with no target profile still gets Pixie 1.5: its patches are found by code shape. Only export
+  # and the profile's diagnostics need a profile, so they stay off there.
+  if ! PIXIE_REASON="$(python3 "$PIXIE_TOOLS/select_target.py" "$IN" --profile-out "$PIXIE_PROFILE" 2>&1 >/dev/null)"; then
+    rm -f "$PIXIE_PROFILE"
+    PIXIE_GENERIC=1
+    echo "==> no Pixie target profile for Spotify $SPOTIFY_VERSION ($(printf '%s\n' "$PIXIE_REASON" | tail -1)); Pixie will be built by code shape, without export"
+  fi
 fi
 
 # The flag table is generated rather than committed, so it always matches the IPA being built: again whenever
@@ -230,7 +237,12 @@ if [ "$PIXIE" = 1 ]; then
   echo "==> applying Pixie to Spotify $SPOTIFY_VERSION"
   PIXIE_OUT="$(mktemp "${OUT}.pixie.XXXXXXXX")"
   rm -f "$PIXIE_OUT"
-  if ! PIXIE_TARGET_PROFILE="$PIXIE_PROFILE" python3 "$PIXIE_TOOLS/build_vitrine_9190.py" "$OUT" --output "$PIXIE_OUT"; then
+  if [ "$PIXIE_GENERIC" = 1 ]; then
+    PIXIE_BUILD=(python3 "$PIXIE_TOOLS/build_vitrine_9190.py" "$OUT" --generic --output "$PIXIE_OUT")
+  else
+    PIXIE_BUILD=(env PIXIE_TARGET_PROFILE="$PIXIE_PROFILE" python3 "$PIXIE_TOOLS/build_vitrine_9190.py" "$OUT" --output "$PIXIE_OUT")
+  fi
+  if ! "${PIXIE_BUILD[@]}"; then
     # The IPA without Pixie would carry the name asked for one with it.
     rm -f "$PIXIE_OUT" "$OUT" "$PIXIE_PROFILE"
     echo "Pixie could not be applied; no IPA was written" >&2

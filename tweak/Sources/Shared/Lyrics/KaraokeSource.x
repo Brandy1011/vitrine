@@ -377,6 +377,18 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
             announce(trackID);
             return;
         }
+        // No source answered, as offline: a song Pixie downloaded has the lines saved for it, kept and credited as a
+        // source's answer is. Then Spotify is asked as below (for timing, when the saved lines have none).
+        if (!lyrics.karaokeLines && SGPixieSavedLines(trackID, ^(NSArray<SGKaraokeLine *> *saved, NSString *provider) {
+                if (saved.count && !sg_lyrics[trackID]) {
+                    keep(trackID, saved);
+                    SGLyricsSetCredit(trackID, provider);
+                }
+                [sg_asking removeObject:trackID];
+                [sg_requested removeObject:trackID];
+                if (saved.count && SGKaraokeLinesTiming(saved) != SGKaraokeTimingNone) return;
+                if (!requestFromSpotify(trackID)) announce(trackID);
+            })) return;
         [sg_asking removeObject:trackID];
         [sg_requested removeObject:trackID];
         // Spotify is asked next, so the look goes on; with nothing to ask it with, it is over.
@@ -526,7 +538,14 @@ static void prefetch(SPTPlayerTrack *track, NSString *trackID, SPTPlayerState *s
     BOOL local = SGLocalFileIs(trackID);
     if (local) dispatch_async(dispatch_get_main_queue(), ^{ SGKaraokeRequestLyrics(trackID); });
     if (!sg_ownSources) return;
-    if (!local) SGLyricsPrefetch(trackID);
+    if (!local) {
+        SGLyricsPrefetch(trackID);
+        // Spotify asks for lyrics only online: offline it reads a downloaded song's from its own table and sends
+        // nothing for LyricsHook to answer, so the lines (and the lyrics button) never came. The track playing is
+        // asked for here, as when the app comes back (askForPlaying); it joins the walk just begun. Only with Pixie's
+        // offline lyrics: without them there are no saved lines to show, and nothing changes.
+        if (SGPixieOfflineLyricsOn()) dispatch_async(dispatch_get_main_queue(), ^{ askForPlaying(); });
+    }
     SPTPlayerTrack *next = upNextIn(state);
     NSString *nextID = idOf(next);
     if (!nextID || [nextID isEqualToString:trackID]) return;

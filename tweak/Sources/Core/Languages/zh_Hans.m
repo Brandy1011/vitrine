@@ -1615,5 +1615,8 @@ const char *const SGLanguage_zh_Hans[] = {
     "Unavailable here", "此处不可用",
     "Follows speed", "随速度变化",
     "Original pitch", "原音调",
+    "Download lossless", "下载无损",
+    "Soulseek account", "Soulseek 账号",
+    "Lossless downloads", "无损下载",
     0,
 };

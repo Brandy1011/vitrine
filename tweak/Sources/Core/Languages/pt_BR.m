@@ -1615,5 +1615,8 @@ const char *const SGLanguage_pt_BR[] = {
     "Follows speed", "Follows speed",
     "Original pitch", "Original pitch",
     "Normal", "Normal",
+    "Download lossless", "Download lossless",
+    "Soulseek account", "Soulseek account",
+    "Lossless downloads", "Lossless downloads",
     0,
 };

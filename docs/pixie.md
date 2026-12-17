@@ -13,10 +13,12 @@ repository root. Mod Settings and the native and redesigned looks are described 
 
 ## Where people find it
 
-- **Mod Settings.** Its last row, Pixie Download Manager, opens Pixie's page. That page lists
-  Downloaded tracks first, then rows to download the current track and album, the export format, a
-  Troubleshooting row, and About. Troubleshooting holds the download compatibility mode, quotas and
-  licenses, offline devices and diagnostics. Deleting songs in Downloaded tracks removes only their
+- **Mod Settings.** Its last row, Pixie Download Manager, opens Pixie's page (Pixie 1.5). Its sections are
+  Download and Offline Backup (the Downloads row: Spotify's Offline access switch, with the backup's track
+  count), Export (the export format and Downloaded tracks; hidden while Offline access is off), Lyrics (when
+  the build has offline lyrics), Troubleshooting and About. Troubleshooting holds quotas and licenses, offline devices and
+  diagnostics; offline devices are only there, not on the main page. Until Spotify reports Offline access, a
+  few seconds into a launch, the page shows the state of the last launch (`src/Spotify/OfflineBackup.m`). Deleting songs in Downloaded tracks removes only their
   downloads and leaves Your Library as it is. Spotify keeps an album offline only while it is saved,
   so Pixie saves each album it downloads, and that album stays saved after a delete.
 - **The player's ⋯ menu.** It has a Download item for the song that is playing, in the native look
@@ -42,8 +44,9 @@ Mac of your own: GitHub Actions runs it on one of GitHub's macOS machines.
 
 **With GitHub Actions.** In your fork, open Actions, choose **Build IPA from your own Spotify IPA**
 and press **Run workflow**. Paste the direct link to your decrypted IPA, tick **Build in Pixie**, and
-run it. The IPA is in the run's artifacts. If Pixie cannot be built for your Spotify version, the run
-fails in its `make release` step with "Pixie could not be applied" and gives no IPA.
+run it. The IPA is in the run's artifacts. A Spotify version with no target profile still gets Pixie,
+built by code shape (see "Builds without a target profile" below); the run's log then says so, and
+`::warning::` annotations name any patch whose shape was not found.
 
 **On a Mac.** Set up the build as the README says, put the IPA in `ipa/`, then run from the
 repository root:
@@ -105,6 +108,25 @@ python3 tools/generate_patterns_92.py /path/to/new/Spotify --profile /path/to/re
 The generator checks the executable UUID, the profile's original patch instructions and uniqueness of
 each emitted pattern. These checks do not establish that the supplied profile is correct. Review the
 result before adding it to `targets/`.
+
+### Builds without a target profile (Pixie 1.5)
+
+Two patches no longer use profile addresses on any build: the restriction guard
+(`tools/patch_restriction_guard.py`, a trampoline in front of the one function whose prologue has the restriction
+setter's shape, clamping the music limits to 10,000) and the offline key request argument
+(`tools/patch_key_request_shape.py`, `mov w2, #1` to `mov w2, #0` at the call site of a code window listed in
+`tools/key_request_shapes.json`). When `select_target.py` finds no profile and discovery fails, as on Spotify 9.2.8,
+`scripts/pipeline.sh` does not stop: it runs `tools/build_vitrine_9190.py --generic`. That build applies only the
+patches found by code shape: the two above, the Offline access and Offline Backup defaults and offline lyrics. A
+shape that is not found skips only its own patch, with a `::warning::` line. Audio export, native trace and the
+profile's diagnostics need a profile and stay off; Pixie's export row says so at once.
+
+The builder writes the executable's UUID, version, build number and the key request call site into the generated
+header `GenericBuild.h`. At launch `SAPRuntimeProfileAdmitted` admits such a build only when the running executable
+has that UUID and the patched key request argument is in place; no profile address is used on it.
+
+If a new Spotify build moves the key request window, add a window to `tools/key_request_shapes.json`
+(`window_original`, `call_site_delta`, `first_seen`) after checking it in a disassembler.
 
 Each profile lists the Pixie source files to compile in `companion_sources`. Discovered profiles copy
 that list from `targets/spotify-9.1.90.json`. A new source file goes in the list of every profile in
@@ -199,14 +221,18 @@ Spotify keeps lyrics for offline use in `lyrics_offline.sqlite3` in the app's Ap
 track in the table `lyrics_entities` (columns `track_uri` and `entity_data`). A build with this feature fills that
 table with the lines of Vitrine's lyrics sources, so a downloaded song shows them on Spotify's lyrics page without a
 connection. Vitrine's row takes the place of any row Spotify had for that track. Online, Spotify fetches lyrics from
-its server; whether that fetch replaces Vitrine's row has not been checked. There is no switch: it runs in every
-`--pixie` build whose executable took the patch below, while at least one lyrics source is on.
+its server; whether that fetch replaces Vitrine's row has not been checked. It runs in every `--pixie` build whose
+executable took the patch below, while at least one lyrics source is on. Pixie's Lyrics page turns saving off and
+on (`spotifyglass.pixieOfflineLyrics`), downloads lyrics for every downloaded song that has none, shows how many
+songs have saved lyrics and their size, and deletes them all. It talks to Vitrine through `SGPixieLyricsBridge` in
+`OfflineLyrics.x`.
 
 - `tools/patch_lyrics_offline_cache.py` changes two instructions in Spotify's lyrics loader, on the path it takes
   when offline. The loader then skips its in-memory cache and reads the SQLite row, so the lyrics page shows a row
   written while the app runs. It also treats Spotify's offline-lyrics flag as on at that one place; the flag itself
   stays as the server sends it. The patch finds the code by instruction shape and knows the shapes of Spotify 9.1.90
-  to 9.2.4. If it finds no match or more than one, it changes nothing. Builds before 9.1.90 (9.1.78, 9.1.88) get no
+  to 9.2.6, and the layout of 9.2.8, where the compiler moved the cache check ahead of the offline branch: there the
+  cache branch becomes a `nop` and the flag load a `mov w8, #1`. If it finds no match or more than one, it changes nothing. Builds before 9.1.90 (9.1.78, 9.1.88) get no
   patch, so the feature stays off there. `tests/discovered_targets.py` checks that the patch applies once on 9.2.2
   and 9.2.4. On 9.1.90 it was run by hand and changes the same two instructions. The builder,
   `tools/build_vitrine_9190.py` (it serves every version), writes whether the patch applied, 1 or 0, into the
@@ -219,7 +245,14 @@ its server; whether that fetch replaces Vitrine's row has not been checked. Ther
   from Spotify, and a track's title and artist from Spotify's metadata (`SAPFetchOfflineLyricsMetadata`).
 - `tweak/Sources/Shared/Pixie/OfflineLyrics.x` listens for those notifications. It asks Vitrine's lyrics sources for
   one track at a time, in the order set under Lyrics sources in Mod Settings. A track no source has is logged and
-  skipped; it is asked again only when the song is downloaded again.
+  skipped; it is asked again only when the song is downloaded again or from the Lyrics page. When the sources
+  change (another order, another source, word timing, Spicy Lyrics' key), every song with saved lyrics is asked
+  again with the new ones; the old lines stay until new ones are saved, and stay for good where the new sources
+  have none. A refresh cut short goes on at the next launch (`spotifyglass.pixieOfflineLyricsRefresh`).
+- Offline, Spotify reads a downloaded song's lyrics from the table and sends no request, so the player's lines (and
+  the redesigned player's lyrics button) would never come. In a build with offline lyrics (`SGPixieOfflineLyricsOn`),
+  `KaraokeSource.x` asks for the playing track's lines on each track change, and when no source answers it reads back the lines saved for that song
+  (`SGPixieSavedLines`).
 - `tweak/Sources/Shared/Pixie/OfflineLyricsStore.swift` writes the row. It encodes the row with the Swift types
   Spotify itself uses for these rows, looked up in the app at run time, so the bytes match what Spotify reads, and
   checks that the row decodes back to the same lines. If those types are missing, the row does not decode back the
@@ -232,7 +265,7 @@ To check that a build has it, check that `offline_lyrics.applied` is `true` in t
 To check it on the phone, download a song and watch `make log` for `[spotifyglass] offline lyrics: <track> saved, <n> lines from
 <source>`. Only songs downloaded after a build with this feature was installed get lyrics; to give an older download
 lyrics, remove it and download it again. The rows carry a fixed gray background, not colors taken from the song, so
-the lyrics page should show gray. Status: patched and built on Spotify 9.2.4 on 2026-12-07; not run on a device yet.
+the lyrics page should show gray.
 
 ## Updating for a new Spotify build
 
@@ -281,6 +314,8 @@ discovered profiles and installed on an iPhone 15 Pro. On each, Pixie reported a
 downloaded after two Spotify state reports. On 9.2.4, Vitrine's log also showed the account
 attributes being rewritten. This does not show that offline playback, export, other download types,
 long-term licenses or other builds work.
+
+Vitrine is made for 9.2.4, and on 9.2.4 and 9.2.6 Offline Backup opens normally.
 
 The vendor [integration map](../vendor/vitrine-pixie/NativeDownloads/docs/INTEGRATION-MAP.md) lists
 which files own what, and the [contracts](../vendor/vitrine-pixie/NativeDownloads/docs/CONTRACTS.md)

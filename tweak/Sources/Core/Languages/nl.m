@@ -1615,5 +1615,8 @@ const char *const SGLanguage_nl[] = {
     "Unavailable here", "Unavailable here",
     "Follows speed", "Follows speed",
     "Original pitch", "Original pitch",
+    "Download lossless", "Download lossless",
+    "Soulseek account", "Soulseek account",
+    "Lossless downloads", "Lossless downloads",
     0,
 };

@@ -22,6 +22,8 @@
 #import "Native/Player/NowPlaying.h"
 #import "Shared/LiveActivity/LiveActivity.h"
 #import "Shared/Lossless/SGLossless.h"
+#import "Shared/Lossless/SLSoulseekAccountPage.h"
+#import "Shared/Lossless/SLDownloadsPage.h"
 #import "Redesigned/Lyrics/LyricsText.h"
 #import "Redesigned/Lyrics/LyricsLook.h"
 #import "Redesigned/Navbar/Navbar.h"
@@ -203,6 +205,8 @@ UIViewController *SGPlayerSettingsPage(void) {
 
     [sections addObject:SGNotedSection(@"Lossless", @[
         SGOptionRow(@"Lossless files", @"Your own FLACs in place of Spotify's stream", SGKeyLossless),
+        SGIndexedPageRow(@"Soulseek account", ^UIViewController *{ return [SLSoulseekAccountPage new]; }),
+        SGIndexedPageRow(@"Lossless downloads", ^UIViewController *{ return [SLDownloadsPage new]; }),
     ], @"Put FLAC or ALAC files in Files › Spotify › Lossless. A file plays when its title and length match the song "
        @"and its sound matches what Spotify plays, from about 4 s after the song starts or you seek. Spotify still "
        @"streams its own copy, at its lowest quality while the next song has a file. Karaoke and speeds other than "

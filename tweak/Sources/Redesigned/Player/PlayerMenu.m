@@ -19,6 +19,9 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/Pixie/PixieDownloads.h"
+#import "Shared/Lossless/SLSoulseek.h"
+#import "Shared/Lossless/SLDownloadToast.h"
+#import "Shared/Lossless/SLDownloadsPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Player.h"
 
@@ -376,6 +379,29 @@ static UIMenuElement *downloadItem(void) {
     }];
 }
 
+
+// Soulseek lossless download of the playing track into Documents/Lossless.
+static UIAction *soulseekItem(void) {
+    SPTPlayerTrack *track = SGPlayerState().track;
+    NSString *title = track.trackTitle;
+    if (!title.length) return nil;
+    NSString *artist = track.artistName;
+    double duration = SGPlayerState().duration;
+    UIAction *action = [UIAction actionWithTitle:SGL(@"Download lossless") image:symbol(@"arrow.down.circle") identifier:nil
+                                         handler:^(UIAction *picked) {
+        SLDownloadToast *toast = [SLDownloadToast showForTitle:title artist:artist];
+        toast.operation = SLDownloadLossless(title, artist, duration,
+            ^(SLDownloadPhase phase, double fraction, NSString *source) {
+                [toast updatePhase:phase fraction:fraction source:source];
+            },
+            ^(NSURL *path, NSString *error) {
+                if (path) [toast finishWithTitle:SGL(@"Download lossless") message:path.lastPathComponent failed:NO tap:^{ SLOpenDownloads(); }];
+                else [toast finishWithTitle:SGL(@"Download lossless") message:error ?: @"" failed:YES tap:nil];
+            });
+    }];
+    return action;
+}
+
 static NSArray<UIMenuElement *> *playerItems(void) {
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray arrayWithObject:soundMenu()];
     if (SGPlayerMenuOffersAnimatedArtwork()) {
@@ -400,6 +426,8 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     if (timing) [items addObject:timing];
     UIMenuElement *download = downloadItem();
     if (download) [items addObject:download];
+    UIAction *soulseek = soulseekItem();
+    if (soulseek) [items addObject:soulseek];
     return items;
 }
 
