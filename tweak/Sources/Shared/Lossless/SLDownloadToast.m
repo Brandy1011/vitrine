@@ -77,7 +77,7 @@ static char kGlassKey;
     [super layoutSubviews];
     CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
     CGFloat textX = kPad + kCover + kPad, textW = [self textWidthFor:width];
-    UIVisualEffectView *glass = SGGlassFor(self, &kGlassKey);
+    UIVisualEffectView *glass = (UIVisualEffectView *)SGGlassFor(self, &kGlassKey);
     glass.frame = self.bounds;
     SGShapeGlass(glass, 26, NO);
     self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:26].CGPath;
