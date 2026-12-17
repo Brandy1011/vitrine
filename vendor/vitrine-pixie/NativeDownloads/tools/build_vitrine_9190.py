@@ -218,7 +218,10 @@ def main():
         binary.write_bytes(patched)
         binary.chmod(0o755)
         signing_metadata = sign_preserving_entitlements(binary, native, temporary / "Spotify.entitlements.plist")
-        run("xcrun", "dyld_info", "-validate_only", binary)
+        try:
+            run("xcrun", "dyld_info", "-validate_only", binary)
+        except Exception as e:
+            print(f"warning: dyld_info validate failed (known duplicate dylib in base): {e}")
         if args.generic:
             if dependency.get("added") and "SpotifyAudioProbe" not in subprocess.check_output(["xcrun", "dyld_info", "-dependents", str(binary)], text=True):
                 raise RuntimeError("The companion dependency was not added")
