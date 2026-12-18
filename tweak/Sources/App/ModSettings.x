@@ -31,6 +31,7 @@
 #import "Shared/ListeningStats/ListeningStats.h"
 #import "Shared/HeadGestures/HeadGestures.h"
 #import "Shared/Player/PlayerSettings.h"
+#import "Shared/Lossless/SLSoulseekAccountPage.h"
 #import "Shared/Sing/Sing.h"
 #import "Shared/Haptics/Haptics.h"
 #import "App/About/About.h"
@@ -127,6 +128,7 @@ static UIViewController *modSettingsPage(void) {
         [features addObject:liveActivity];
     }
     [features addObjectsFromArray:@[
+        pageRow(@"Soulseek account", @"arrow.down.circle.fill", UIColor.systemGreenColor, ^UIViewController *{ return [SLSoulseekAccountPage new]; }),
         pageRow(@"AirPods gestures", @"airpods", UIColor.systemCyanColor, ^UIViewController *{ return SGHeadGesturesSettingsPage(); }),
         pageRow(@"Listening stats", @"chart.bar.fill", UIColor.systemBlueColor, ^UIViewController *{ return SGListeningStatsPage(); }),
     ]];
