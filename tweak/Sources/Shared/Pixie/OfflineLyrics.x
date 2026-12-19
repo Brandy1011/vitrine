@@ -84,8 +84,9 @@ static NSSet<NSString *> *sg_saved;
 static int64_t sg_savedBytes;
 static BOOL sg_statsLoaded, sg_statsLoading;
 // The sources the saved lyrics were made under. When they change (another source picked, the order or word timing
-// changed, Spicy Lyrics got its key), every saved song is asked for again with the new ones, as Eevee does after a
-// provider switch. The old lines stay until the new ones are saved, and stay for good where the new sources have none.
+// changed, Spicy Lyrics got its key, an imported LRC file added or deleted), every saved song is asked for again with
+// the new ones, as Eevee does after a provider switch, one at a time with a pause between them (askNext). The old lines
+// stay until the new ones are saved, and stay for good where the new sources have none.
 static NSString *const kSourcesKey = @"spotifyglass.pixieOfflineLyricsSources";
 // Saved songs still to ask the current sources for, kept across launches so a refresh cut short goes on.
 static NSString *const kRefreshKey = @"spotifyglass.pixieOfflineLyricsRefresh";
@@ -109,13 +110,26 @@ static void setup(void) {
 }
 static void askNext(void);
 
-// As Vitrine's own lyrics cache names what its files were made under (LyricsSources.m, cacheOrder): the order without
-// the user's own files, which are never saved, the timing asked for, and whether Spicy Lyrics has its key.
+// The user's imported LRC files, by name, read once and again after each import or delete. A file that matches a
+// Spotify track wins over every source, so its lines are saved like a source's answer; a change to the files asks
+// the saved songs again (sourcesSignature).
+static NSString *sg_importedFiles;
+static NSString *importedFiles(void) {
+    if (!sg_importedFiles) sg_importedFiles = [SGImportedLRCFiles() componentsJoinedByString:@"/"];
+    return sg_importedFiles;
+}
+
+// As Vitrine's own lyrics cache names what its files were made under (LyricsSources.m, cacheOrder): the order, the
+// timing asked for and whether Spicy Lyrics has its key; and, while the imported files are a source, which files
+// there are. Read on the main queue at each settings change, so nothing here touches the disk or the Keychain
+// more than once.
 static NSString *sourcesSignature(void) {
     NSMutableArray<NSString *> *order = [SGLyricsOrder() mutableCopy];
+    BOOL imported = [order containsObject:SGImportedLRCKey];
     [order removeObject:SGImportedLRCKey];
-    return [NSString stringWithFormat:@"%@%@%@", [order componentsJoinedByString:@","],
-            SGFlag(SGKeyLyricsPreferWordTiming, NO) ? @"+words" : @"", SGSpicyLyricsKeySet() ? @"+spicy" : @""];
+    NSString *files = imported && importedFiles().length ? [@"+lrc:" stringByAppendingString:importedFiles()] : @"";
+    return [NSString stringWithFormat:@"%@%@%@%@", [order componentsJoinedByString:@","],
+            SGFlag(SGKeyLyricsPreferWordTiming, NO) ? @"+words" : @"", SGSpicyLyricsKeySet() ? @"+spicy" : @"", files];
 }
 static void saveRefresh(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -197,11 +211,17 @@ static void batchNote(NSString *trackID, NSUInteger *counter) {
     changed();
 }
 
-// One track at a time, so a playlist does not ask every source for every song at once.
+// The pause after each song, so each site gets at least this long between two requests.
+static const NSTimeInterval kPause = 1;
+// Main queue: the pause after a song is running.
+static BOOL sg_resting;
+
+// One track at a time, so a playlist does not ask every source for every song at once; the playing song goes first.
 static void askNext(void) {
-    if (sg_asking || !sg_pending.count) return;
-    NSString *trackID = sg_pending.firstObject;
-    [sg_pending removeObjectAtIndex:0];
+    if (sg_asking || sg_resting || !sg_pending.count) return;
+    NSString *playing = SGKaraokePlayingTrack();
+    NSString *trackID = playing && [sg_pending containsObject:playing] ? playing : sg_pending.firstObject;
+    [sg_pending removeObject:trackID];
     sg_asking = trackID;
     sg_askingRemoved = NO;
     // A refresh asks the current sources, not the answer Vitrine kept in memory under the old ones.
@@ -213,7 +233,11 @@ static void askNext(void) {
             saveRefresh();
         }
         sg_asking = nil;
-        askNext();
+        sg_resting = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kPause * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            sg_resting = NO;
+            askNext();
+        });
     };
     void (^fetch)(NSDictionary *) = ^(NSDictionary *metadata) {
         // Most sources search by name, and the player names only what it plays.
@@ -254,7 +278,8 @@ static void askNext(void) {
 @implementation SGPixieLyricsBridge
 + (NSDictionary *)settingsSnapshot {
     setup();
-    if (!sg_statsLoaded) readStatistics();
+    // Without the patch nothing is read: a read would create our table in Spotify's lyrics_offline.sqlite3.
+    if (!sg_statsLoaded && patched()) readStatistics();
     NSArray<NSString *> *order = SGLyricsOrder();
     NSString *source = order.count ? (SGLyricsProviderFor(order.firstObject).name ?: order.firstObject) : nil;
     NSUInteger missing = 0;
@@ -275,7 +300,7 @@ static void askNext(void) {
         @"library_total": @(sg_library.count),
         @"library_missing": @(missing),
         @"all_saved": @(known && missing == 0),
-        @"statistics_loading": @(!sg_statsLoaded),
+        @"statistics_loading": @(patched() && !sg_statsLoaded),
         @"scan_active": @(sg_scanning),
         @"scan_completed": @(sg_scanDone),
         @"scan_total": @(sg_scanTotal),
@@ -346,6 +371,10 @@ static void askNext(void) {
 + (void)deleteSavedLyricsWithCompletion:(void (^)(NSString *error))completion {
     setup();
     [self cancelDownloads];
+    if (!patched()) {
+        if (completion) completion(nil);
+        return;
+    }
     if (sg_asking) sg_askingRemoved = YES;
     [SGOfflineLyricsStore remove:nil done:^(NSString *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -400,6 +429,13 @@ static void askNext(void) {
         // default, often one of Spotify's own: it is taken there (no queue), never waited for on the main queue,
         // since a writer that waits for the main queue while the main queue waits for it hangs the app (seen at an
         // offline launch). Changes made together are checked once, on the main queue's next turn.
+        // An imported LRC file added or deleted (posted on the main thread) can change what a saved song should have.
+        [NSNotificationCenter.defaultCenter addObserverForName:SGImportedLRCDidChangeNotification object:nil
+                                                         queue:nil usingBlock:^(__unused NSNotification *note) {
+            sg_importedFiles = nil;
+            if (sg_statsLoaded) checkSources();
+            else readStatistics();
+        }];
         static atomic_bool scheduled;
         [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil
                                                          queue:nil usingBlock:^(__unused NSNotification *note) {

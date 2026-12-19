@@ -13,6 +13,7 @@
 // track for the session, a rate limit is waited out, and a refused key is not tried again for a while.
 #import "Core/SGLRU.h"
 #import <Security/Security.h>
+#import <stdatomic.h>
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
@@ -48,18 +49,29 @@ static NSString *storedKey(void) {
     return key.length ? key : nil;
 }
 
+// Whether a key is kept: read from the Keychain once, then updated by storeKey. Callers ask on settings changes,
+// some on the main thread, where a Keychain read each time is too slow. -1 until it is read.
+static _Atomic int sg_keyKept = -1;
+
 static void storeKey(NSString *key) {
     SecItemDelete((__bridge CFDictionaryRef)keyQuery());
+    atomic_store(&sg_keyKept, 0);
     if (!key.length) return;
     NSMutableDictionary *item = [keyQuery() mutableCopy];
     item[(__bridge id)kSecValueData] = [key dataUsingEncoding:NSUTF8StringEncoding];
     item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
     OSStatus status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
     if (status != errSecSuccess) SGLog(@"spicy lyrics: the key could not be kept (%d)", (int)status);
+    else atomic_store(&sg_keyKept, 1);
 }
 
 BOOL SGSpicyLyricsKeySet(void) {
-    return storedKey() != nil;
+    int kept = atomic_load(&sg_keyKept);
+    if (kept < 0) {
+        kept = storedKey() != nil;
+        atomic_store(&sg_keyKept, kept);
+    }
+    return kept;
 }
 
 #pragma mark - the response
@@ -290,14 +302,6 @@ static NSTimeInterval uptime(void) {
     return NSProcessInfo.processInfo.systemUptime;
 }
 
-// Spotify's 22 character base62 id, the only thing the API takes.
-static BOOL isTrackID(NSString *trackID) {
-    if (trackID.length != 22) return NO;
-    NSCharacterSet *base62 = [NSCharacterSet characterSetWithCharactersInString:
-        @"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"];
-    return [trackID rangeOfCharacterFromSet:base62.invertedSet].location == NSNotFound;
-}
-
 // A header's wait in seconds: a number of seconds, a Unix time (a RateLimit-Reset some servers send),
 // or an HTTP date; 0 when it says none.
 static NSTimeInterval secondsIn(NSString *value, NSDate *now) {
@@ -370,7 +374,7 @@ void SGSpicyLyricsForget(NSString *trackID) {
 void SGSpicyLyricsAskWith(NSString *key, SGLyricsQuery *query, void (^done)(SGLyricsResult *result));
 void SGSpicyLyricsAskWith(NSString *key, SGLyricsQuery *query, void (^done)(SGLyricsResult *result)) {
     NSString *trackID = query.trackID;
-    if (!key.length || !isTrackID(trackID)) {
+    if (!key.length || !SGLyricsIsSpotifyID(trackID)) {
         done(nil);
         return;
     }
@@ -460,7 +464,7 @@ static void askForKey(NSString *problem) {
                     @"No origin header allowed, and paste its publishable key (sl_pk_). The key stays on this iPhone.";
     NSString *refused = SGSpicyLyricsKeySet() ? SGSpicyLyricsStatus() : nil;
     NSString *lead = problem ?: refused ? [refused stringByAppendingString:@"."] : nil;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Spicy Lyrics Key"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Spicy Lyrics key"
         message:lead ? [NSString stringWithFormat:@"%@\n\n%@", lead, how] : how
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
