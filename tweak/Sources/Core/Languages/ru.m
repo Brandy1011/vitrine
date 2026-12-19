@@ -1660,4 +1660,5 @@ const char *const SGLanguage_ru[] = {
     "The file is not UTF-8 or UTF-16 text.", "Файл не является текстом в UTF-8 или UTF-16.",
     "The file has no LRC tags or timestamps.", "В файле нет тегов LRC и временных меток.",
     0,
+    "The native manager has shut down, or this Spotify build does not match the verified target for this package.", "The native manager has shut down, or this Spotify build does not match the verified target for this package.",
 };
