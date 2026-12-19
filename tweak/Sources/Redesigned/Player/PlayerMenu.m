@@ -401,6 +401,7 @@ static UIAction *soulseekItem(void) {
             });
     }];
     return action;
+}
 
 static UIMenu *playerBackgroundMenu(void) {
     SGRPlayerBackgroundKind current = SGRPlayerBackground();
