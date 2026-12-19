@@ -15,7 +15,7 @@ repository root. Mod Settings and the native and redesigned looks are described 
 
 - **Mod Settings.** Its last row, Pixie Download Manager, opens Pixie's page (Pixie 1.5). Its sections are
   Download and Offline Backup (the Downloads row: Spotify's Offline access switch, with the backup's track
-  count), Export (the export format and Downloaded tracks; hidden while Offline access is off), Lyrics (when
+  count; the section is hidden when the build has no Offline Backup, as on 9.1.90), Export (the export format and Downloaded tracks; hidden while Offline access is off), Lyrics (when
   the build has offline lyrics), Troubleshooting and About. Troubleshooting holds quotas and licenses, offline devices and
   diagnostics; offline devices are only there, not on the main page. Until Spotify reports Offline access, a
   few seconds into a launch, the page shows the state of the last launch (`src/Spotify/OfflineBackup.m`). Deleting songs in Downloaded tracks removes only their
@@ -27,8 +27,7 @@ repository root. Mod Settings and the native and redesigned looks are described 
   when Vitrine's Speed and pitch controls already fill the menu's one free row. Both looks call `tweak/Sources/Shared/Pixie/PixieDownloads.m`. It finds
   Pixie's track download function, `SAPDownloadTrackReporting`, with `dlsym`, and shows one banner
   when the download starts and one with the result. A song that is already downloaded or
-  downloading reads Downloaded or Downloading… and is dimmed (`SAPReadTrackOfflineState`). The Pixie
-  page's Download current track row shows the same state.
+  downloading reads Downloaded or Downloading… and is dimmed (`SAPReadTrackOfflineState`).
 - **Banners.** The result of every Pixie action shows in a glass banner at the top of the screen,
   with a vibration (`src/UI/PixieFeedback.m`, `SAPShowBanner`). The vibration follows Vitrine's
   Vibrations > Controls switch. Questions and confirmations use alerts.
@@ -44,9 +43,9 @@ Mac of your own: GitHub Actions runs it on one of GitHub's macOS machines.
 
 **With GitHub Actions.** In your fork, open Actions, choose **Build IPA from your own Spotify IPA**
 and press **Run workflow**. Paste the direct link to your decrypted IPA, tick **Build in Pixie**, and
-run it. The IPA is in the run's artifacts. A Spotify version with no target profile still gets Pixie,
-built by code shape (see "Builds without a target profile" below); the run's log then says so, and
-`::warning::` annotations name any patch whose shape was not found.
+run it. The IPA is in the run's artifacts. A Spotify version with no target profile that the code-shape
+build has been run on (9.2.8) still gets Pixie, built by code shape (see "Builds without a target profile"
+below); the run's log then says so, and `::warning::` annotations name any patch whose shape was not found.
 
 **On a Mac.** Set up the build as the README says, put the IPA in `ipa/`, then run from the
 repository root:
@@ -74,7 +73,9 @@ discovered profile records the bytes of the callback's entry, of the part that w
 the helper, and Pixie compares them at runtime before it reads a key. The checked-in 9.1.90
 profile records only the followed part, so Pixie compares only that on 9.1.90. Discovery also picks unused bytes within
 branch range for Pixie's added code, and records the build number. If any match is
-missing or ambiguous, the build stops with an error and writes no IPA. The binary patch scripts
+missing or ambiguous, `select_target.py` exits with code 3 and the build stops with an error and writes no IPA,
+unless the Spotify version is one the code-shape build has been run on (see "Builds without a target profile"
+below). Any other failure of the script stops the build too. The binary patch scripts
 (`tools/patch_*.py`) check the expected instructions and UUID before they write, and the builder,
 `tools/build_vitrine_9190.py`, checks the version and build number again. The headers generated from the profile are written to a
 temporary directory; do not edit their offsets by hand.
@@ -115,8 +116,10 @@ Two patches no longer use profile addresses on any build: the restriction guard
 (`tools/patch_restriction_guard.py`, a trampoline in front of the one function whose prologue has the restriction
 setter's shape, clamping the music limits to 10,000) and the offline key request argument
 (`tools/patch_key_request_shape.py`, `mov w2, #1` to `mov w2, #0` at the call site of a code window listed in
-`tools/key_request_shapes.json`). When `select_target.py` finds no profile and discovery fails, as on Spotify 9.2.8,
-`scripts/pipeline.sh` does not stop: it runs `tools/build_vitrine_9190.py --generic`. That build applies only the
+`tools/key_request_shapes.json`). When `select_target.py` finds no profile and discovery fails (exit code 3, as on Spotify 9.2.8),
+`scripts/pipeline.sh` runs `tools/build_vitrine_9190.py --generic`, but only for the Spotify versions this build
+has been run on: `PIXIE_CODE_SHAPE_VERSIONS`, 9.2.8 by default. For any other version, or when the script fails in
+another way, the build stops as before; set `PIXIE_CODE_SHAPE_VERSIONS` to try a version yourself. That build applies only the
 patches found by code shape: the two above, the Offline access and Offline Backup defaults and offline lyrics. A
 shape that is not found skips only its own patch, with a `::warning::` line. Audio export, native trace and the
 profile's diagnostics need a profile and stay off; Pixie's export row says so at once.
@@ -315,7 +318,9 @@ downloaded after two Spotify state reports. On 9.2.4, Vitrine's log also showed 
 attributes being rewritten. This does not show that offline playback, export, other download types,
 long-term licenses or other builds work.
 
-Vitrine is made for 9.2.4, and on 9.2.4 and 9.2.6 Offline Backup opens normally.
+Known issue: on Spotify 9.2.8, opening the Offline Backup page hangs the app. In the crash reports the main thread
+waits for Spotify's `SPTCosmosResolver` queue while that queue waits for the main thread. The cause is not found yet;
+the hang is only on 9.2.8.
 
 The vendor [integration map](../vendor/vitrine-pixie/NativeDownloads/docs/INTEGRATION-MAP.md) lists
 which files own what, and the [contracts](../vendor/vitrine-pixie/NativeDownloads/docs/CONTRACTS.md)

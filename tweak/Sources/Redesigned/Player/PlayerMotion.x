@@ -715,9 +715,9 @@ static BOOL beginTrack(NSString *track) {
 
 #pragma mark - the ⋯ menu's switch (Shared/Player/SpeedPitch.h)
 
-// Fluid, Animated, the Visualizer and Black share the field, so the menu moves between them without a restart
-// when the player launched on one of them. The other backgrounds are a field of another kind, chosen on the
-// Player page (PlayerSettings.m).
+// Fluid, Animated, the Visualizer and Black share the field, so the Speed & Pitch switch and the
+// Player Background submenu move between them without a restart when the player launched on one of them.
+// The other backgrounds are a field of another kind, chosen on the Player page (PlayerSettings.m).
 BOOL SGPlayerMenuOffersAnimatedArtwork(void) {
     // Offered from every background: the follower now launches idle whatever the background, so the menu can
     // move to Fluid/Animated/Visualizer/Black even after a reinstall reset the background to Still/Colors.

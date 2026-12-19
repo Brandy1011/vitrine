@@ -150,6 +150,7 @@ static void watchLiveLyrics(void) {
         watcher = [SGRLiveLyricsWatcher new];
         watcher.track = SGKaraokePlayingTrack();
         SGAddPlayerStateObserver(watcher);
+        // posted on main: Shared/LyricsSources/LyricsPick.m posts it from a dispatch_async to the main queue.
         offers = [NSNotificationCenter.defaultCenter addObserverForName:SGLyricsOffersDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             if ([note.object isEqual:SGKaraokePlayingTrack()])
                 [NSNotificationCenter.defaultCenter postNotificationName:kLiveLyricsRowsChanged object:nil];
@@ -400,26 +401,64 @@ static UIAction *soulseekItem(void) {
             });
     }];
     return action;
+
+static UIMenu *playerBackgroundMenu(void) {
+    SGRPlayerBackgroundKind current = SGRPlayerBackground();
+    BOOL hasPhoto = SGRPlayerHasPhoto();
+    NSString *currentTitle = SGL(@"Fluid");
+    NSArray<NSString *> *names = SGRPlayerBackgroundNames();
+    if ((NSUInteger)current < names.count) {
+        currentTitle = SGL(names[(NSUInteger)current]);
+    }
+
+    // Ordered exactly as in Settings (SGRPlayerBackgroundNames / SGRPlayerBackgroundKind)
+    NSArray<NSArray *> *backgrounds = @[
+        @[@(SGRPlayerBackgroundStill), SGL(@"Still"), @"photo.artframe"],
+        @[@(SGRPlayerBackgroundColours), SGL(@"Colors"), @"paintpalette"],
+        @[@(SGRPlayerBackgroundFluid), SGL(@"Fluid"), @"drop"],
+        @[@(SGRPlayerBackgroundAnimated), SGL(@"Animated"), @"play.rectangle.on.rectangle"],
+        @[@(SGRPlayerBackgroundVisualiser), SGL(@"Visualizer"), @"waveform"],
+        @[@(SGRPlayerBackgroundBlack), SGL(@"Black"), @"circle.lefthalf.filled"],
+        @[@(SGRPlayerBackgroundPhoto), SGL(@"Photo"), @"photo"],
+    ];
+
+    NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+    for (NSArray *bg in backgrounds) {
+        SGRPlayerBackgroundKind kind = (SGRPlayerBackgroundKind)[bg[0] integerValue];
+        if (kind == SGRPlayerBackgroundPhoto && !hasPhoto && current != SGRPlayerBackgroundPhoto) {
+            continue;
+        }
+        NSString *title = bg[1];
+        NSString *symbolName = bg[2];
+        UIAction *act = [UIAction actionWithTitle:title image:symbol(symbolName) identifier:nil
+                                          handler:^(__unused UIAction *action) {
+            SGRPlayerMenuSetBackground(kind);
+        }];
+        if (kind == current) act.state = UIMenuElementStateOn;
+        [actions addObject:act];
+    }
+
+    UIAction *pickPhoto = [UIAction actionWithTitle:hasPhoto ? SGL(@"Change Photo…") : SGL(@"Choose Photo…")
+                                              image:symbol(@"photo.on.rectangle") identifier:nil
+                                            handler:^(__unused UIAction *action) {
+        SGRPlayerPickPhoto(^{
+            SGRPlayerMenuSetBackground(SGRPlayerBackgroundPhoto);
+        });
+    }];
+
+    NSArray<UIMenuElement *> *sections = @[
+        [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:actions],
+        [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[pickPhoto]],
+    ];
+    UIMenu *menu = [UIMenu menuWithTitle:SGL(@"Player Background") image:symbol(@"photo.on.rectangle.angled")
+                              identifier:@"com.vitrine.player.background" options:0 children:sections];
+    menu.subtitle = currentTitle;
+    return menu;
 }
 
 static NSArray<UIMenuElement *> *playerItems(void) {
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray arrayWithObject:soundMenu()];
-    if (SGPlayerMenuOffersAnimatedArtwork()) {
-        // Buttons named for what they do, not checkmarks: the HIG's changeable label for a toggled item.
-        NSArray<NSArray *> *backgrounds = @[
-            @[@(SGRPlayerBackgroundFluid), @"Show Fluid Artwork", @"drop"],
-            @[@(SGRPlayerBackgroundAnimated), @"Show Animated Artwork", @"play.rectangle.on.rectangle"],
-            @[@(SGRPlayerBackgroundVisualiser), @"Show Visualizer", @"waveform"],
-            @[@(SGRPlayerBackgroundBlack), @"Show Black", @"circle.fill"],
-        ];
-        SGRPlayerBackgroundKind current = SGRPlayerBackground();
-        for (NSArray *background in backgrounds) {
-            SGRPlayerBackgroundKind kind = [background[0] integerValue];
-            if (kind == current) continue;
-            [items addObject:[UIAction actionWithTitle:SGL(background[1]) image:symbol(background[2]) identifier:nil
-                                               handler:^(UIAction *action) { SGRPlayerMenuSetBackground(kind); }]];
-        }
-    }
+    [items addObject:playerBackgroundMenu()];
     UIAction *lyrics = lyricsSourceItem(sg_moreButton);
     if (lyrics) [items addObject:lyrics];
     UIMenu *timing = lyricsTimingItem(nil);

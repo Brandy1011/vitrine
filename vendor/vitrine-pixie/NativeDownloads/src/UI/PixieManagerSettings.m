@@ -597,7 +597,7 @@ static id SAPLyricsCatalogObserver;
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {return section==0?SAPT(@"Downloading"):SAPT(@"Saved lyrics");}
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
     if(section==1)return SAPT(@"Deleting lyrics keeps your music. Removing a downloaded song also removes its saved lyrics.");
-    return [NSString stringWithFormat:SAPT(@"Source: %@. Save lyrics alongside music. Turning this off keeps existing lyrics. Karaoke keeps its own switch. One song loads at a time, with at least 0.5 seconds between requests to each site; the playing song goes first."),self.lyrics[@"source"]?:@"—"];
+    return [NSString stringWithFormat:SAPT(@"Source: %@. Save lyrics alongside music. Turning this off keeps existing lyrics. Karaoke keeps its own switch. One song loads at a time, with at least 1 second between requests to each site; the playing song goes first."),self.lyrics[@"source"]?:@"—"];
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)index {
     if(index.section==1) {
@@ -843,8 +843,16 @@ static id SAPLyricsCatalogObserver;
 // stays. Lyrics come from the host's sources (Vitrine's Lyrics sources). Troubleshooting is Vitrine's page: quotas,
 // offline devices and Pixie's own diagnostics log, so Offline devices is there only, not on this page.
 // Topics: 0 Offline Backup, 2 Export, 3 Lyrics, 4 Troubleshooting, 5 About.
+// Offline Backup's row is there only when the build patched Spotify for it (SAPOfflineBackupPatched); without the patch
+// Pixie never asks Spotify for its state. The section then stays only to show why downloads could not start.
+- (NSString *)startupFailure {
+    NSDictionary *startup=self.snapshot[@"jailbreak_bootstrap"];
+    if(!startup||[startup[@"native_patches_ready"]boolValue])return nil;
+    return [NSString stringWithFormat:SAPT(@"Pixie could not initialize downloads (%@). Supported Spotify: %@. Detected: %@. Menu and logs remain available."),startup[@"reason"],@SAP_SPOTIFY_VERSION,startup[@"detected_spotify_version"]];
+}
 - (NSArray<NSNumber *> *)topics {
-    NSMutableArray *topics=[NSMutableArray arrayWithObjects:@0,nil];
+    NSMutableArray *topics=[NSMutableArray array];
+    if(SAPOfflineBackupPatched()||self.startupFailure)[topics addObject:@0];
     if(SAPOfflineAccessLastState()!=0)[topics addObject:@2];
     if(SAPLyricsBridge())[topics addObject:@3];
     [topics addObjectsFromArray:@[@4,@5]];
@@ -855,21 +863,23 @@ static id SAPLyricsCatalogObserver;
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     if(self.qualityOffer){if(section==0)return 1;section--;}
     section=[self topic:section];
-    if(section==0)return 1;   // Offline Backup
+    if(section==0)return SAPOfflineBackupPatched()?1:0;   // Offline Backup
     if(section==3)return 1;
     if(section==4)return 1;   // Troubleshooting
     return 2;
 }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
     if(self.qualityOffer){if(section==0)return nil;section--;}
-    return @[SAPT(@"Download and Offline Backup"),@"",SAPT(@"Export"),SAPT(@"Lyrics"),@"",SAPT(@"About")][[self topic:section]];
+    NSInteger topic=[self topic:section];
+    if(topic==0&&!SAPOfflineBackupPatched())return nil;
+    return @[SAPT(@"Download and Offline Backup"),@"",SAPT(@"Export"),SAPT(@"Lyrics"),@"",SAPT(@"About")][topic];
 }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
     if(self.qualityOffer){if(section==0)return nil;section--;}
     section=[self topic:section];
     if(section==0) {
-        NSDictionary *startup=self.snapshot[@"jailbreak_bootstrap"];
-        if(startup&&![startup[@"native_patches_ready"]boolValue])return [NSString stringWithFormat:SAPT(@"Pixie could not initialize downloads (%@). Supported Spotify: %@. Detected: %@. Menu and logs remain available."),startup[@"reason"],@SAP_SPOTIFY_VERSION,startup[@"detected_spotify_version"]];
+        NSString *failure=self.startupFailure;
+        if(failure)return failure;
         // Export has its own footer, so this one does not repeat it.
         return [NSString stringWithFormat:@"%@\n\n%@",SAPT(@"Downloads stay in Spotify."),SAPT(@"New tracks show up in Offline Backup after Spotify is restarted. The switch is Spotify's own Offline access.")];
     }

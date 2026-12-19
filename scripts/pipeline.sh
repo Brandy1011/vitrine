@@ -81,12 +81,27 @@ if [ "$PIXIE" = 1 ]; then
   PIXIE_TOOLS="$ROOT/vendor/vitrine-pixie/NativeDownloads/tools"
   PIXIE_PROFILE="$ROOT/out/.pixie-target.json"
   PIXIE_GENERIC=0
-  # A Spotify build with no target profile still gets Pixie 1.5: its patches are found by code shape. Only export
-  # and the profile's diagnostics need a profile, so they stay off there.
-  if ! PIXIE_REASON="$(python3 "$PIXIE_TOOLS/select_target.py" "$IN" --profile-out "$PIXIE_PROFILE" 2>&1 >/dev/null)"; then
+  # A Spotify build with no target profile can still get Pixie 1.5: its patches are found by code shape, and
+  # only export and the profile's diagnostics need a profile. That is used only when select_target.py says no
+  # profile exists (exit 3, not a crash) and only for the Spotify versions it was run on; set
+  # PIXIE_CODE_SHAPE_VERSIONS to try another one.
+  PIXIE_CODE_SHAPE_VERSIONS="${PIXIE_CODE_SHAPE_VERSIONS:-9.2.8 9.2.10}"
+  PIXIE_STATUS=0
+  PIXIE_REASON="$(python3 "$PIXIE_TOOLS/select_target.py" "$IN" --profile-out "$PIXIE_PROFILE" 2>&1 >/dev/null)" || PIXIE_STATUS=$?
+  if [ "$PIXIE_STATUS" != 0 ]; then
     rm -f "$PIXIE_PROFILE"
+    if [ "$PIXIE_STATUS" != 3 ]; then
+      printf '%s\n' "$PIXIE_REASON" >&2
+      echo "Pixie target selection failed for Spotify $SPOTIFY_VERSION" >&2; exit 1
+    fi
+    case " $PIXIE_CODE_SHAPE_VERSIONS " in
+      *" $SPOTIFY_VERSION "*) ;;
+      *) printf '%s\n' "$PIXIE_REASON" | tail -1 >&2
+         echo "no Pixie target profile for Spotify $SPOTIFY_VERSION, and the code-shape build has not been run on it" \
+              "(tested: $PIXIE_CODE_SHAPE_VERSIONS)" >&2; exit 1 ;;
+    esac
     PIXIE_GENERIC=1
-    echo "==> no Pixie target profile for Spotify $SPOTIFY_VERSION ($(printf '%s\n' "$PIXIE_REASON" | tail -1)); Pixie will be built by code shape, without export"
+    echo "==> no Pixie target profile for Spotify $SPOTIFY_VERSION; Pixie will be built by code shape, without export"
   fi
 fi
 
