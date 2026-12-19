@@ -85,7 +85,7 @@ if [ "$PIXIE" = 1 ]; then
   # only export and the profile's diagnostics need a profile. That is used only when select_target.py says no
   # profile exists (exit 3, not a crash) and only for the Spotify versions it was run on; set
   # PIXIE_CODE_SHAPE_VERSIONS to try another one.
-  PIXIE_CODE_SHAPE_VERSIONS="${PIXIE_CODE_SHAPE_VERSIONS:-9.2.8 9.2.10}"
+  PIXIE_CODE_SHAPE_VERSIONS="${PIXIE_CODE_SHAPE_VERSIONS:-9.2.6 9.2.8 9.2.10}"
   PIXIE_STATUS=0
   PIXIE_REASON="$(python3 "$PIXIE_TOOLS/select_target.py" "$IN" --profile-out "$PIXIE_PROFILE" 2>&1 >/dev/null)" || PIXIE_STATUS=$?
   if [ "$PIXIE_STATUS" != 0 ]; then
