@@ -359,7 +359,7 @@ static NSData *slInflate(NSData *packed) {
         status = inflate(&stream, Z_NO_FLUSH);
         if (status != Z_OK && status != Z_STREAM_END) { inflateEnd(&stream); return nil; }
         [out appendBytes:chunk length:sizeof chunk - stream.avail_out];
-        if (out.length > 8u * 1024 * 1024) break;   // a search answer is never this big
+        if (out.length > 4u * 1024 * 1024) { inflateEnd(&stream); return nil; }   // a search answer is never this big
     }
     inflateEnd(&stream);
     return out;
@@ -401,7 +401,7 @@ static NSData *slReadFrame(int fd, SLStop stop) {
     uint8_t head[4];
     if (!slReadExact(fd, head, 4, stop)) return nil;
     uint32_t length = (uint32_t)head[0] | ((uint32_t)head[1] << 8) | ((uint32_t)head[2] << 16) | ((uint32_t)head[3] << 24);
-    if (length > 64u * 1024 * 1024) return nil;
+    if (length > 16u * 1024 * 1024) return nil;   // a search answer is far smaller; bigger is nonsense or abuse
     NSMutableData *body = [NSMutableData dataWithLength:length];
     if (length && !slReadExact(fd, body.mutableBytes, length, stop)) return nil;
     return body;
@@ -583,7 +583,7 @@ static NSTimeInterval slNow(void) {
     _waiters = [NSMutableDictionary dictionary];
     _pending = [NSMutableDictionary dictionary];
     _peers = dispatch_queue_create("com.spotifyglass.soulseek.peers", DISPATCH_QUEUE_CONCURRENT);
-    _slots = dispatch_semaphore_create(32);
+    _slots = dispatch_semaphore_create(16);
     return self;
 }
 
@@ -782,7 +782,7 @@ static NSTimeInterval slNow(void) {
     [_lock lock];
     BOOL wanted = _searching && token == _searchToken;
     [_lock unlock];
-    if (!wanted || count > 5000) return;
+    if (!wanted || count > 2000) return;
     NSMutableArray<SLResult *> *files = [NSMutableArray array];
     for (uint32_t i = 0; i < count; i++) {
         slGet8(&r);
@@ -823,7 +823,13 @@ static NSTimeInterval slNow(void) {
     }
     if (!files.count) return;
     [_lock lock];
-    if (_searching) [_results addObjectsFromArray:files];
+    // A popular song draws answers from hundreds of peers; keeping every file of every
+    // answer is unbounded memory in a process iOS jetsams without warning. The ranking
+    // only ever tries six peers, so a couple of thousand files is already plenty.
+    if (_searching && _results.count < 2000) {
+        NSUInteger room = 2000 - _results.count;
+        [_results addObjectsFromArray:files.count > room ? [files subarrayWithRange:NSMakeRange(0, room)] : files];
+    }
     [_lock unlock];
 }
 
@@ -847,6 +853,7 @@ static NSTimeInterval slNow(void) {
         [_lock unlock];
         if (elapsed >= seconds) break;
         if (elapsed >= 6 && have >= enough) break;
+        if (have >= 2000) break;
     }
     [_lock lock];
     _searching = NO;
@@ -1145,7 +1152,7 @@ NSOperation *SLDownloadLossless(NSString *title, NSString *artist, double durati
     };
     static NSOperationQueue *queue;  // kept alive: the operation blocks on network waits
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ queue = [NSOperationQueue new]; });
+    dispatch_once(&once, ^{ queue = [NSOperationQueue new]; queue.maxConcurrentOperationCount = 1; });
     [queue addOperation:operation];
     return operation;
 }

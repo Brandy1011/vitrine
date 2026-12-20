@@ -160,6 +160,7 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
 @property (nonatomic, copy) NSString *title, *artist;
 @property (nonatomic) double duration;
 @property (nonatomic, copy) SLDownloadProgress progress;
+@property (nonatomic, strong) NSMutableArray *progressBlocks, *completions;
 @property (nonatomic, strong) NSURL *result;
 @property (nonatomic, copy) NSString *failure;
 @end
@@ -171,8 +172,11 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
 }
 
 - (void)report:(SLDownloadPhase)phase fraction:(double)fraction source:(NSString *)source {
-    SLDownloadProgress block = self.progress;
-    if (block) dispatch_async(dispatch_get_main_queue(), ^{ block(phase, fraction, source); });
+    NSArray *blocks;
+    @synchronized (self) { blocks = [self.progressBlocks copy]; }
+    if (!blocks.count && self.progress) blocks = @[self.progress];
+    for (SLDownloadProgress block in blocks)
+        dispatch_async(dispatch_get_main_queue(), ^{ block(phase, fraction, source); });
 }
 
 // Download url to a .part file, verify it is real FLAC, move it into the store.
@@ -411,31 +415,50 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
           @"strategy": @"2012", @"encoding": @"utf8", @"rformat": @"json", @"vermerge": @"1",
           @"mobi": @"1", @"issubtitle": @"1", @"show_copyright_off": @"1", @"newver": @"1"});
     NSData *data = http(@"GET", search, nil, nil, NULL, NULL);
-    NSString *text = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-    if (!text.length) return nil;
-    // The answer is single-quoted pseudo-JSON; pull the fields per song block.
-    NSArray<NSString *> *blocks = [text componentsSeparatedByString:@"'MUSICRID'"];
+    if (!data.length) return nil;
+    // The answer used to be single-quoted pseudo-JSON; it is plain JSON now
+    // ({"abslist":[{...}]}), verified live 2026-12-20: the old
+    // single-quote field regex matched nothing, so Kuwo never offered a candidate and
+    // every such song fell through to Soulseek. Read both shapes.
+    NSMutableArray<NSDictionary *> *songs = [NSMutableArray array];
+    id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    for (id entry in (array(field(root, @"abslist")) ?: @[])) {
+        NSDictionary *song = dict(entry);
+        if (!song) continue;
+        [songs addObject:@{@"rid": str(song[@"DC_TARGETID"]) ?:
+                               [str(song[@"MUSICRID"]) stringByReplacingOccurrencesOfString:@"MUSIC_" withString:@""] ?: @"",
+                           @"name": str(song[@"NAME"]) ?: str(song[@"SONGNAME"]) ?: @"",
+                           @"artist": [str(song[@"ARTIST"]) stringByReplacingOccurrencesOfString:@"\\u0026" withString:@"&"] ?: @"",
+                           @"duration": @(num(song[@"DURATION"])),
+                           @"minfo": str(song[@"MINFO"]) ?: str(song[@"N_MINFO"]) ?: @""}];
+    }
+    if (!songs.count) {
+        NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        for (NSString *block in [text componentsSeparatedByString:@"'MUSICRID'"]) {
+            NSString *(^fieldOf)(NSString *) = ^NSString *(NSString *name) {
+                NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:
+                    [NSString stringWithFormat:@"'%@':'([^']*)'", name] options:0 error:nil];
+                NSTextCheckingResult *m = [re firstMatchInString:block options:0 range:NSMakeRange(0, block.length)];
+                return m ? [block substringWithRange:[m rangeAtIndex:1]] : nil;
+            };
+            NSString *rid = fieldOf(@"DC_TARGETID") ?:
+                [fieldOf(@"MUSICRID") stringByReplacingOccurrencesOfString:@"MUSIC_" withString:@""];
+            if (!rid.length) continue;
+            [songs addObject:@{@"rid": rid,
+                               @"name": fieldOf(@"NAME") ?: fieldOf(@"SONGNAME") ?: @"",
+                               @"artist": [fieldOf(@"ARTIST") stringByReplacingOccurrencesOfString:@"\\u0026" withString:@"&"] ?: @"",
+                               @"duration": @(fieldOf(@"DURATION").doubleValue),
+                               @"minfo": fieldOf(@"MINFO") ?: fieldOf(@"N_MINFO") ?: @""}];
+        }
+    }
     NSString *user = [NSString stringWithFormat:@"C_APK_guanwang_%lld%u",
                       (long long)(NSDate.date.timeIntervalSince1970 * 1e9), arc4random_uniform(1000000)];
     int tried = 0;
-    for (NSString *block in blocks) {
+    for (NSDictionary *song in songs) {
         if (self.isCancelled || tried >= 4) break;
-        NSString *(^field)(NSString *) = ^NSString *(NSString *name) {
-            NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:
-                [NSString stringWithFormat:@"'%@':'([^']*)'", name] options:0 error:nil];
-            NSTextCheckingResult *m = [re firstMatchInString:block options:0 range:NSMakeRange(0, block.length)];
-            return m ? [block substringWithRange:[m rangeAtIndex:1]] : nil;
-        };
-        NSString *rid = field(@"DC_TARGETID");
-        if (!rid.length) {
-            NSString *musicrid = field(@"MUSICRID");
-            rid = [musicrid stringByReplacingOccurrencesOfString:@"MUSIC_" withString:@""];
-        }
-        NSString *name = field(@"NAME") ?: field(@"SONGNAME");
-        NSString *artist = [field(@"ARTIST") stringByReplacingOccurrencesOfString:@"\\\\u0026" withString:@"&"];
-        double dur = field(@"DURATION").doubleValue;
-        NSString *minfo = field(@"MINFO") ?: field(@"N_MINFO") ?: @"";
-        if (!rid.length || ![minfo containsString:@"format:flac"]) continue;
+        NSString *rid = song[@"rid"], *name = song[@"name"], *artist = song[@"artist"];
+        double dur = [song[@"duration"] doubleValue];
+        if (!rid.length || ![song[@"minfo"] containsString:@"format:flac"]) continue;
         if (!fits(name, artist, dur, self.title, self.artist, self.duration)) continue;
         tried++;
         for (NSString *br in @[@"2000kflac", @"4000kflac"]) {
@@ -444,10 +467,10 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
                 @{@"f": @"web", @"source": @"kwplayer_ar_9.2.2.1", @"from": @"PC",
                   @"type": @"convert_url_with_sign", @"surl": @"1", @"br": br, @"rid": rid, @"user": user});
             id got = httpJSON(@"GET", url, nil, nil);
-            NSDictionary *d = [got isKindOfClass:NSDictionary.class] ? got[@"data"] : nil;
+            NSDictionary *d = dict(field(got, @"data"));
             // VIP songs are silently downgraded to one placeholder MP3 (bitrate 1, 11s,
             // another rid): every field must agree before trusting the link.
-            if (![d isKindOfClass:NSDictionary.class]) continue;
+            if (!d) continue;
             if (![str(d[@"format"]).lowercaseString isEqualToString:@"flac"]) continue;
             if (num(d[@"bitrate"]) < 1000) continue;
             if (str(d[@"rid"]).length && ![str(d[@"rid"]) isEqualToString:rid]) continue;
@@ -699,7 +722,8 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
         __block NSURL *soulseekFile = nil;
         __block NSString *soulseekError = nil;
-        NSOperation *op = SLDownloadLossless(self.title, self.artist, self.duration, self.progress,
+        NSOperation *op = SLDownloadLossless(self.title, self.artist, self.duration,
+            ^(SLDownloadPhase phase, double fraction, NSString *source) { [self report:phase fraction:fraction source:source]; },
             ^(NSURL *path, NSString *error) {
                 soulseekFile = path; soulseekError = error;
                 dispatch_semaphore_signal(sem);
@@ -717,27 +741,58 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
 NSOperation *SLDownloadLosslessChain(NSString *title, NSString *artist, double durationSeconds,
                                      SLDownloadProgress progress,
                                      void (^completion)(NSURL *, NSString *)) {
+    // One chain at a time, and one chain per song: auto-download starts on play and the
+    // manual menu item starts another for the same song, and two chains at once meant two
+    // Soulseek logins kicking each other off and two writers on the same .part file.
+    static NSMutableDictionary<NSString *, SLChainOperation *> *running;
+    static NSLock *lock;
+    static NSOperationQueue *queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        running = [NSMutableDictionary dictionary];
+        lock = [NSLock new];
+        queue = [NSOperationQueue new];
+        queue.maxConcurrentOperationCount = 1;
+    });
+    NSString *key = [NSString stringWithFormat:@"%@\n%@", title ?: @"", artist ?: @""];
+    [lock lock];
+    SLChainOperation *existing = running[key];
+    if (existing && !existing.isFinished && !existing.isCancelled) {
+        @synchronized (existing) {
+            if (progress) [existing.progressBlocks addObject:[progress copy]];
+            if (completion) [existing.completions addObject:[completion copy]];
+        }
+        [lock unlock];
+        SGLog(@"lossless chain: already fetching %@, joining that download", title);
+        return existing;
+    }
     SLChainOperation *operation = [SLChainOperation new];
     operation.title = title;
     operation.artist = artist;
     operation.duration = durationSeconds;
     operation.progress = progress;
+    operation.progressBlocks = [NSMutableArray array];
+    operation.completions = [NSMutableArray array];
+    if (progress) [operation.progressBlocks addObject:[progress copy]];
+    if (completion) [operation.completions addObject:[completion copy]];
+    running[key] = operation;
+    [lock unlock];
     __weak SLChainOperation *weakOperation = operation;
     operation.completionBlock = ^{
         SLChainOperation *finished = weakOperation;
         if (!finished) return;
+        [lock lock];
+        if (running[key] == finished) [running removeObjectForKey:key];
+        NSArray *completions;
+        @synchronized (finished) { completions = [finished.completions copy]; }
+        [lock unlock];
         NSURL *result = finished.result;
         NSString *failure = finished.failure;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (result) [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"spotifyglass.lossless"];
-            if (completion) completion(result, failure);
+            for (void (^done)(NSURL *, NSString *) in completions) done(result, failure);
         });
     };
-    // A queue that is released while its operation blocks on the network can cancel or
-    // deallocate under it; keep one queue for the chain's lifetime.
-    static NSOperationQueue *queue;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ queue = [NSOperationQueue new]; });
     [queue addOperation:operation];
     return operation;
 }
