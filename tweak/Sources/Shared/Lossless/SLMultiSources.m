@@ -693,7 +693,6 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
 - (void)main {
     @autoreleasepool {
         if (self.isCancelled) return;
-        [self report:SLProgressSearching fraction:0 source:nil];
         NSURL *file = nil;
         NSArray<NSURL *(^)(void)> *steps = @[
             ^{ return [self tryKuGou]; }, ^{ return [self tryKuwo]; },
@@ -703,6 +702,9 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         NSArray<NSString *> *names = @[@"酷狗", @"酷我", @"咪咕", @"Bandcamp", @"Qobuz"];
         for (NSUInteger i = 0; i < steps.count && !file && !self.isCancelled; i++) {
             SGLog(@"lossless chain: trying %@", names[i]);
+            // Name the source actually being asked, so the card does not sit on a
+            // stale label (it used to read Soulseek for the whole chain).
+            [self report:SLProgressSearching fraction:0 source:names[i]];
             // One source answering in an unexpected shape must fall through to the next
             // source, never take Spotify down with it.
             @try { file = steps[i](); }
@@ -723,7 +725,14 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         __block NSURL *soulseekFile = nil;
         __block NSString *soulseekError = nil;
         NSOperation *op = SLDownloadLossless(self.title, self.artist, self.duration,
-            ^(SLDownloadPhase phase, double fraction, NSString *source) { [self report:phase fraction:fraction source:source]; },
+            ^(SLDownloadPhase phase, double fraction, NSString *source) {
+                // Soulseek reports searching with no source and transferring with
+                // "FLAC 16/44.1 · <peer>"; label both as Soulseek, keep the peer
+                // detail only while queued.
+                NSString *label = phase == SLProgressQueued && source.length
+                    ? [@"Soulseek · " stringByAppendingString:source] : @"Soulseek";
+                [self report:phase fraction:fraction source:label];
+            },
             ^(NSURL *path, NSString *error) {
                 soulseekFile = path; soulseekError = error;
                 dispatch_semaphore_signal(sem);

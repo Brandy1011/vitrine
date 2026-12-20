@@ -137,7 +137,7 @@ static NSString *slDuration(double seconds) {
     _smoothedETA = -1;
     _view = [[SLToastView alloc] initWithFrame:CGRectZero];
     _view.title.text = artist.length ? [NSString stringWithFormat:@"%@ · %@", title, artist] : title;
-    _view.status.text = @"正在 Soulseek 搜索…";
+    _view.status.text = @"正在搜索无损…";
     _view.bar.hidden = YES;
     [_view.close addTarget:self action:@selector(cancel) forControlEvents:UIControlEventTouchUpInside];
     [_view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)]];
@@ -180,10 +180,15 @@ static NSString *slDuration(double seconds) {
     if (_finished || _gone || !_view) return;
     switch (phase) {
         case SLProgressSearching:
-            _view.status.text = @"正在 Soulseek 搜索…";
+            // The chain reports the source it is actually asking (酷狗/酷我/咪咕/…,
+            // Soulseek only for the fallback); the card used to hard-code Soulseek.
+            _view.status.text = source.length
+                ? [NSString stringWithFormat:@"正在 %@ 搜索…", source]
+                : @"正在搜索无损…";
             _view.bar.hidden = YES;
             _transferStart = 0;
-            _shownFraction = 0;
+            // Keep _shownFraction: a retry on the next source must not send the
+            // progress backwards (the monotonic-progress fix).
             break;
         case SLProgressQueued:
             _view.status.text = source.length ? [@"等待对方 · " stringByAppendingString:source] : @"等待对方…";
@@ -202,14 +207,15 @@ static NSString *slDuration(double seconds) {
             [_view.bar setProgress:(float)fraction animated:YES];
             double done = fraction - _startFraction, elapsed = now - _transferStart;
             NSString *percent = [NSString stringWithFormat:@"%.0f%%", fraction * 100];
+            NSString *from = source.length ? [source stringByAppendingString:@" · "] : @"";
             if (fraction >= 0.999) {
-                _view.status.text = @"正在完成…";
+                _view.status.text = [from stringByAppendingString:@"正在完成…"];
             } else if (elapsed >= 1.5 && done > 0.005) {
                 double eta = (1 - fraction) / (done / elapsed);                        // seconds at the speed so far
                 _smoothedETA = _smoothedETA < 0 ? eta : 0.7 * _smoothedETA + 0.3 * eta;   // steady, not jumpy
-                _view.status.text = [NSString stringWithFormat:@"正在下载 %@ · 剩余 %@", percent, slDuration(_smoothedETA)];
+                _view.status.text = [NSString stringWithFormat:@"%@正在下载 %@ · 剩余 %@", from, percent, slDuration(_smoothedETA)];
             } else {
-                _view.status.text = [NSString stringWithFormat:@"正在下载 %@ · 正在估算剩余时间…", percent];
+                _view.status.text = [NSString stringWithFormat:@"%@正在下载 %@ · 正在估算剩余时间…", from, percent];
             }
             break;
         }
