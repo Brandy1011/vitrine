@@ -77,19 +77,29 @@ static NSString *find(NSString *uri, NSString *title, double duration) {
     return nil;
 }
 
+// find() touches the tags cache and the index file, and is now reached from the lossless
+// engine's serial queue, auto-download's global queue and the main thread alike; the
+// cache dictionary is not thread-safe, so every entry point takes the same lock.
 NSString *SGLosslessStoreFile(NSString *uri, NSString *title, double duration) {
-    return duration > 0 ? find(uri, title, duration) : find(uri, @"", 0);
+    @synchronized (NSFileManager.defaultManager) {
+        return duration > 0 ? find(uri, title, duration) : find(uri, @"", 0);
+    }
 }
 
 BOOL SGLosslessStoreHas(NSString *uri, NSString *title) {
-    return find(uri, title, -1) != nil;
+    @synchronized (NSFileManager.defaultManager) {
+        return find(uri, title, -1) != nil;
+    }
 }
 
 void SGLosslessStoreRemember(NSString *uri, NSString *path) {
-    NSMutableDictionary *index = [NSMutableDictionary dictionaryWithContentsOfFile:indexPath()] ?: [NSMutableDictionary dictionary];
-    if ([index[uri] isEqualToString:path.lastPathComponent]) return;
-    index[uri] = path.lastPathComponent;
-    [index writeToFile:indexPath() atomically:YES];
+    if (!uri.length || !path.length) return;
+    @synchronized (NSFileManager.defaultManager) {
+        NSMutableDictionary *index = [NSMutableDictionary dictionaryWithContentsOfFile:indexPath()] ?: [NSMutableDictionary dictionary];
+        if ([index[uri] isEqualToString:path.lastPathComponent]) return;
+        index[uri] = path.lastPathComponent;
+        [index writeToFile:indexPath() atomically:YES];
+    }
 }
 
 #pragma mark - what the Downloads page shows

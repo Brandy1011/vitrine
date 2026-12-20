@@ -182,6 +182,7 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
     NSString *part = [dest stringByAppendingPathExtension:@"part"];
     [NSFileManager.defaultManager removeItemAtPath:part error:nil];
     _sourceLabel = source;
+    SGLog(@"lossless chain: %@ downloading %@ ", source, self.title);
     [self report:SLProgressTransferring fraction:0 source:source];
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
     if (!req.URL) return nil;
@@ -219,11 +220,14 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
     didWriteData:(int64_t)written totalBytesWritten:(int64_t)total totalBytesExpectedToWrite:(int64_t)expected {
-    if (expected > 0) [self report:SLProgressTransferring fraction:(double)total / expected source:_sourceLabel];
+    @try {
+        if (expected > 0) [self report:SLProgressTransferring fraction:(double)total / expected source:_sourceLabel];
+    } @catch (NSException *e) { SGLog(@"lossless chain: progress threw %@", e.name); }
 }
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
     didFinishDownloadingToURL:(NSURL *)location {
-    NSString *part = objc_getAssociatedObject(task, "slPart");
+    NSString *part = nil;
+    @try { part = objc_getAssociatedObject(task, "slPart"); } @catch (NSException *e) { part = nil; }
     NSInteger status = [task.response isKindOfClass:NSHTTPURLResponse.class]
         ? ((NSHTTPURLResponse *)task.response).statusCode : 0;
     if (status >= 200 && status < 300 && part)
