@@ -1143,7 +1143,10 @@ NSOperation *SLDownloadLossless(NSString *title, NSString *artist, double durati
             if (completion) completion(result, failure);
         });
     };
-    [[NSOperationQueue new] addOperation:operation];  // a private queue: it blocks on network waits
+    static NSOperationQueue *queue;  // kept alive: the operation blocks on network waits
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = [NSOperationQueue new]; });
+    [queue addOperation:operation];
     return operation;
 }
 

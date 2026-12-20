@@ -17,6 +17,12 @@ static NSString *str(id v) {
     return [v isKindOfClass:NSString.class] ? v : [v isKindOfClass:NSNumber.class] ? [v stringValue] : nil;
 }
 static long long num(id v) { return [v respondsToSelector:@selector(longLongValue)] ? [v longLongValue] : 0; }
+// Catalog answers are not trusted to keep their shape: a field that arrives as a string,
+// array or NSNull where a dictionary was expected must read as absent, not crash the app
+// with an unrecognized-selector exception on a background queue (Astronomia, 2026-12-20).
+static NSDictionary *dict(id v) { return [v isKindOfClass:NSDictionary.class] ? v : nil; }
+static NSArray *array(id v) { return [v isKindOfClass:NSArray.class] ? v : nil; }
+static id field(id v, NSString *key) { return dict(v)[key]; }
 
 static NSString *md5hex(NSString *s) {
     NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
@@ -130,6 +136,7 @@ static NSString *destinationFor(NSString *title) {
 // Real FLAC only: fLaC magic, plausible size, header length agreeing with the song.
 static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
     NSFileHandle *fh = [NSFileHandle fileHandleForReadingAtPath:path];
+    if (!fh) return NO;
     NSData *head = [fh readDataOfLength:64];
     [fh closeFile];
     unsigned long long size = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileSize;
@@ -170,7 +177,7 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
 
 // Download url to a .part file, verify it is real FLAC, move it into the store.
 - (NSURL *)fetchFLAC:(NSString *)url source:(NSString *)source headers:(NSDictionary *)headers {
-    if (self.isCancelled || !url.length) return nil;
+    if (self.isCancelled || ![url isKindOfClass:NSString.class] || !url.length) return nil;
     NSString *dest = destinationFor(self.title);
     NSString *part = [dest stringByAppendingPathExtension:@"part"];
     [NSFileManager.defaultManager removeItemAtPath:part error:nil];
@@ -325,7 +332,7 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
     if (((const uint8_t *)resp.bytes)[0] != '{')
         plain = [self kugouAES:resp key:encKey iv:encIV encrypt:NO];
     id root = plain ? [NSJSONSerialization JSONObjectWithData:plain options:0 error:nil] : nil;
-    NSString *dfid = [root isKindOfClass:NSDictionary.class] ? str(root[@"data"][@"dfid"]) : nil;
+    NSString *dfid = str(field(field(root, @"data"), @"dfid"));
     if (dfid.length)
         [NSUserDefaults.standardUserDefaults setObject:dfid forKey:@"spotifyglass.kugou.dfid"];
     return dfid;
@@ -336,8 +343,8 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
     NSString *search = urlWithParams(@"http://mobilecdn.kugou.com/api/v3/search/song",
         @{@"format": @"json", @"keyword": keyword, @"page": @"1", @"pagesize": @"30", @"showtype": @"1"});
     id root = httpJSON(@"GET", search, nil, nil);
-    NSArray *info = [root isKindOfClass:NSDictionary.class] ? root[@"data"][@"info"] : nil;
-    if (![info isKindOfClass:NSArray.class]) return nil;
+    NSArray *info = array(field(field(root, @"data"), @"info"));
+    if (!info) return nil;
     // Flatten each hit and its other-album versions; free SQ first.
     NSMutableArray<NSDictionary *> *cands = [NSMutableArray array];
     for (NSDictionary *hit in info) {
@@ -381,9 +388,9 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         id got = httpJSON(@"GET", urlWithParams(@"https://gateway.kugou.com/v5/url", params), headers, nil);
         if (![got isKindOfClass:NSDictionary.class] || num(got[@"status"]) != 1) continue;
         if (![str(got[@"extName"]).lowercaseString isEqualToString:@"flac"]) continue;
-        NSArray *urls = [got[@"url"] isKindOfClass:NSArray.class] ? got[@"url"] : @[];
-        for (NSString *u in urls) {
-            NSURL *file = [self fetchFLAC:u source:@"酷狗 FLAC" headers:nil];
+        NSArray *urls = array(got[@"url"]) ?: @[];
+        for (id u in urls) {
+            NSURL *file = [self fetchFLAC:str(u) source:@"酷狗 FLAC" headers:nil];
             if (file) return file;
         }
     }
@@ -467,13 +474,13 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         if (self.isCancelled || tried >= 4) break;
         if (![song isKindOfClass:NSDictionary.class]) continue;
         BOOL hasSQ = NO;
-        for (NSDictionary *f in ([song[@"audioFormats"] isKindOfClass:NSArray.class] ? song[@"audioFormats"] : @[]))
-            if ([str(f[@"formatType"]) isEqualToString:@"SQ"] || [str(f[@"formatType"]) isEqualToString:@"ZQ24"])
+        for (id f in (array(song[@"audioFormats"]) ?: @[]))
+            if ([str(field(f, @"formatType")) isEqualToString:@"SQ"] || [str(field(f, @"formatType")) isEqualToString:@"ZQ24"])
                 hasSQ = YES;
         if (!hasSQ) continue;
         NSMutableArray<NSString *> *singers = [NSMutableArray array];
-        for (NSDictionary *s in ([song[@"singerList"] isKindOfClass:NSArray.class] ? song[@"singerList"] : @[]))
-            if (str(s[@"name"])) [singers addObject:str(s[@"name"])];
+        for (id s in (array(song[@"singerList"]) ?: @[]))
+            if (str(field(s, @"name"))) [singers addObject:str(field(s, @"name"))];
         NSString *credited = singers.count ? [singers componentsJoinedByString:@"、"] : str(song[@"songName"]);
         if (!fits(str(song[@"songName"]), credited, num(song[@"duration"]),
                   self.title, self.artist, self.duration)) continue;
@@ -483,7 +490,7 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
               @"copyrightId": str(song[@"copyrightId"]) ?: @"",
               @"contentId": str(song[@"contentId"]) ?: @"", @"toneFlag": @"PQ"});
         id got = httpJSON(@"GET", listen, headers, nil);
-        NSString *pq = [got isKindOfClass:NSDictionary.class] ? str(got[@"data"][@"url"]) : nil;
+        NSString *pq = str(field(field(got, @"data"), @"url"));
         if (!pq.length) continue;
         // The PQ CDN path names the storage id; the FLAC siblings live beside it.
         NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:
@@ -516,8 +523,8 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
     NSData *body = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
     id root = httpJSON(@"POST", @"https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
                        @{@"Content-Type": @"application/json"}, body);
-    NSArray *results = [root isKindOfClass:NSDictionary.class] ? root[@"auto"][@"results"] : nil;
-    if (![results isKindOfClass:NSArray.class]) return nil;
+    NSArray *results = array(field(field(root, @"auto"), @"results"));
+    if (!results) return nil;
     int tried = 0;
     for (NSDictionary *hit in results) {
         if (self.isCancelled || tried >= 3) break;
@@ -541,11 +548,13 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         id tralbum = [NSJSONSerialization JSONObjectWithData:
                       [jsonText dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
         if (![tralbum isKindOfClass:NSDictionary.class]) continue;
-        NSDictionary *current = tralbum[@"current"];
+        NSDictionary *current = dict(tralbum[@"current"]);
         double minimum = [current[@"minimum_price"] respondsToSelector:@selector(doubleValue)]
             ? [current[@"minimum_price"] doubleValue] : -1;
-        BOOL emailGate = [current[@"require_email"] boolValue] ||
-                         [tralbum[@"require_email"] boolValue];
+        BOOL emailGate = ([current[@"require_email"] respondsToSelector:@selector(boolValue)] &&
+                          [current[@"require_email"] boolValue]) ||
+                         ([tralbum[@"require_email"] respondsToSelector:@selector(boolValue)] &&
+                          [tralbum[@"require_email"] boolValue]);
         if (minimum != 0 || emailGate) continue;
         NSString *downloadPage = str(tralbum[@"freeDownloadPage"]) ?: str(current[@"free_download_page"]);
         if (!downloadPage.length) {
@@ -568,10 +577,10 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         id pagedata = [NSJSONSerialization JSONObjectWithData:
                        [blob dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
         NSString *u = nil;
-        NSArray *items = [pagedata isKindOfClass:NSDictionary.class]
-            ? (pagedata[@"digital_items"] ?: pagedata[@"download_items"]) : nil;
-        for (NSDictionary *item in ([items isKindOfClass:NSArray.class] ? items : @[])) {
-            u = str(item[@"downloads"][@"flac"][@"url"]);
+        NSArray *items = array(field(pagedata, @"digital_items")) ?:
+                         array(field(pagedata, @"download_items"));
+        for (id item in (items ?: @[])) {
+            u = str(field(field(field(item, @"downloads"), @"flac"), @"url"));
             if (u.length) break;
         }
         if (!u.length) continue;
@@ -613,11 +622,13 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         @{@"query": [NSString stringWithFormat:@"%@ %@", self.artist ?: @"", self.title],
           @"type": @"tracks", @"limit": @"10"});
     id root = httpJSON(@"GET", search, headers, nil);
-    NSArray *items = [root isKindOfClass:NSDictionary.class] ? root[@"tracks"][@"items"] : nil;
-    if (![items isKindOfClass:NSArray.class]) return nil;
-    for (NSDictionary *track in items) {
+    NSArray *items = array(field(field(root, @"tracks"), @"items"));
+    if (!items) return nil;
+    for (id rawTrack in items) {
+        NSDictionary *track = dict(rawTrack);
+        if (!track) continue;
         if (self.isCancelled) break;
-        if (!fits(str(track[@"title"]), str(track[@"performer"][@"name"]), num(track[@"duration"]),
+        if (!fits(str(track[@"title"]), str(field(track[@"performer"], @"name")), num(track[@"duration"]),
                   self.title, self.artist, self.duration)) continue;
         // format_id 27 is FLAC 24-bit, 6 is FLAC 16-bit; the signature needs the app secret,
         // which the user saves beside the token. Without it Qobuz refuses, and we fall through.
@@ -665,7 +676,13 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         NSArray<NSString *> *names = @[@"酷狗", @"酷我", @"咪咕", @"Bandcamp", @"Qobuz"];
         for (NSUInteger i = 0; i < steps.count && !file && !self.isCancelled; i++) {
             SGLog(@"lossless chain: trying %@", names[i]);
-            file = steps[i]();
+            // One source answering in an unexpected shape must fall through to the next
+            // source, never take Spotify down with it.
+            @try { file = steps[i](); }
+            @catch (NSException *e) {
+                SGLog(@"lossless chain: %@ threw %@ (%@), falling through", names[i], e.name, e.reason);
+                file = nil;
+            }
         }
         if (!file && !self.isCancelled) {
             [self tryTokenStore:@"mora" key:@"spotifyglass.mora.token"];
@@ -712,6 +729,11 @@ NSOperation *SLDownloadLosslessChain(NSString *title, NSString *artist, double d
             if (completion) completion(result, failure);
         });
     };
-    [[NSOperationQueue new] addOperation:operation];
+    // A queue that is released while its operation blocks on the network can cancel or
+    // deallocate under it; keep one queue for the chain's lifetime.
+    static NSOperationQueue *queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = [NSOperationQueue new]; });
+    [queue addOperation:operation];
     return operation;
 }
