@@ -21,7 +21,11 @@ static long long num(id v) { return [v respondsToSelector:@selector(longLongValu
 static NSString *md5hex(NSString *s) {
     NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
     unsigned char out[CC_MD5_DIGEST_LENGTH];
+    // KuGou/Qobuz signing is MD5 by protocol, not a security choice here.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     CC_MD5(d.bytes, (CC_LONG)d.length, out);
+#pragma clang diagnostic pop
     NSMutableString *hex = [NSMutableString stringWithCapacity:32];
     for (int i = 0; i < CC_MD5_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", out[i]];
     return hex;
