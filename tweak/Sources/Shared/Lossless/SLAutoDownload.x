@@ -35,7 +35,8 @@
     NSString *artist = state.track.artistName;
     double duration = state.duration;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSString *existing = SGLosslessStoreFile(uri, title, duration);
+        NSString *existing = SGLosslessStoreFile(uri, title, duration) ?:
+            (SGLosslessStoreHas(uri, title) ? title : nil);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (existing) {
                 self->_busy = NO;
@@ -54,6 +55,14 @@
                 },
                 ^(NSURL *path, NSString *error) {
                     self->_busy = NO;
+                    // Remember by URI at once: without this, a restart (or a crash) forgets
+                    // the download happened and the same song downloads again, because the
+                    // title-tag/duration match below is not guaranteed to recognise the file.
+                    if (path) {
+                        SGLosslessStoreRemember(uri, path.path);
+                        SGLosslessStoreSetInfo(path.lastPathComponent,
+                            @{@"uri": uri, @"title": title, @"artist": artist ?: @""});
+                    }
                     if (path) [toast finishWithTitle:SGL(@"Download lossless") message:path.lastPathComponent failed:NO tap:^{ SLOpenDownloads(); }];
                     else [toast finishWithTitle:SGL(@"Download lossless") message:error ?: @"" failed:YES tap:nil];
                 });

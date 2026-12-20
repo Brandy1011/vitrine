@@ -119,7 +119,7 @@ static NSString *slDuration(double seconds) {
     void (^_tap)(void);
     BOOL _finished, _gone;
     CFTimeInterval _transferStart;
-    double _startFraction, _smoothedETA;
+    double _startFraction, _smoothedETA, _shownFraction;
 }
 
 + (instancetype)showForTitle:(NSString *)title artist:(NSString *)artist {
@@ -183,6 +183,7 @@ static NSString *slDuration(double seconds) {
             _view.status.text = @"正在 Soulseek 搜索…";
             _view.bar.hidden = YES;
             _transferStart = 0;
+            _shownFraction = 0;
             break;
         case SLProgressQueued:
             _view.status.text = source.length ? [@"等待对方 · " stringByAppendingString:source] : @"等待对方…";
@@ -191,6 +192,10 @@ static NSString *slDuration(double seconds) {
             _smoothedETA = -1;
             break;
         case SLProgressTransferring: {
+            // The chain may retry another source or peer from 0% after a failed attempt;
+            // the card only moves forward, so the progress does not jump around.
+            if (fraction < _shownFraction) fraction = _shownFraction;
+            _shownFraction = fraction;
             CFTimeInterval now = CACurrentMediaTime();
             if (!_transferStart) { _transferStart = now; _startFraction = fraction; _smoothedETA = -1; }
             _view.bar.hidden = NO;

@@ -64,9 +64,15 @@ static NSString *find(NSString *uri, NSString *title, double duration) {
         NSString *path = [directory stringByAppendingPathComponent:name];
         NSDictionary *tag = tags(path);
         NSString *fileTitle = tag[@"title"];
-        BOOL titled = fileTitle ? [folded(fileTitle) isEqualToString:wanted]
-                                : [folded(name.stringByDeletingPathExtension) containsString:wanted];
-        if (titled && (duration < 0 || fabs([tag[@"duration"] doubleValue] - duration) <= 2)) return path;
+        NSString *stem = folded(name.stringByDeletingPathExtension);
+        // The file name is the Spotify title we saved it under (plus a " 2" style suffix
+        // for duplicates); trust it even when the FLAC's own title tag differs, or a
+        // downloaded song is never recognised and downloads again after every restart.
+        BOOL titled = (fileTitle && [folded(fileTitle) isEqualToString:wanted]) ||
+                      [stem isEqualToString:wanted] ||
+                      [stem hasPrefix:[wanted stringByAppendingString:@" "]];
+        double fileDuration = [tag[@"duration"] doubleValue];
+        if (titled && (duration < 0 || fileDuration <= 0 || fabs(fileDuration - duration) <= 2)) return path;
     }
     return nil;
 }
