@@ -81,6 +81,9 @@ if app.get('NSLocalNetworkUsageDescription'): overlay.pop('NSLocalNetworkUsageDe
 ats = dict(app.get('NSAppTransportSecurity') or {})
 domains = dict(ats.get('NSExceptionDomains') or {})
 domains['103.236.75.83'] = {'NSExceptionAllowsInsecureHTTPLoads': True, 'NSIncludesSubdomains': False}
+# KuGou/Kuwo search are plain-http only; their FLAC links are https.
+for _d in ('mobilecdn.kugou.com', 'search.kuwo.cn'):
+    domains[_d] = {'NSExceptionAllowsInsecureHTTPLoads': True, 'NSIncludesSubdomains': False}
 ats['NSExceptionDomains'] = domains
 overlay['NSAppTransportSecurity'] = ats
 app.update(overlay)

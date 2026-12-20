@@ -8,6 +8,7 @@
 #import "SGLossless.h"
 #import "SGLosslessStore.h"
 #import "SLSoulseek.h"
+#import "SLMultiSources.h"
 #import "SLDownloadToast.h"
 #import "SLDownloadsPage.h"
 
@@ -27,9 +28,8 @@
     if (![uri hasPrefix:@"spotify:track:"] || !title.length) return;
     if (!_attempted) _attempted = [NSMutableSet set];
     if (_busy || [_attempted containsObject:uri]) return;
-    // No account saved: nothing to sign in with. Leave the track unattempted so filling the account
-    // in mid-song still fetches it on the next state change.
-    if (![NSUserDefaults.standardUserDefaults stringForKey:@"spotifyglass.soulseek.username"].length) return;
+    // KuGou/Kuwo/Migu/Bandcamp need no account; Soulseek is only the fallback when an
+    // account is saved, so no account gate here.
     [_attempted addObject:uri];
     _busy = YES;
     NSString *artist = state.track.artistName;
@@ -46,9 +46,9 @@
                 [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGKeyLossless];
                 SGPrefsChanged();
             }
-            SGLog(@"soulseek auto: fetching %@ — %@", title, artist ?: @"");
+            SGLog(@"lossless auto: fetching %@ — %@", title, artist ?: @"");
             SLDownloadToast *toast = [SLDownloadToast showForTitle:title artist:artist];
-            toast.operation = SLDownloadLossless(title, artist, duration,
+            toast.operation = SLDownloadLosslessChain(title, artist, duration,
                 ^(SLDownloadPhase phase, double fraction, NSString *source) {
                     [toast updatePhase:phase fraction:fraction source:source];
                 },

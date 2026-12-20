@@ -1639,7 +1639,7 @@ const char *const SGLanguage_zh_Hans[] = {
     "Original pitch", "原音调",
     "Download lossless", "下载无损",
     "Auto-download lossless", "自动下载无损",
-    "Fetch each song from Soulseek as it plays", "播放时自动从 Soulseek 下载每首歌",
+    "Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays", "播放时依次从酷狗、酷我、咪咕、Bandcamp、Soulseek 下载 FLAC",
     "Soulseek account", "Soulseek 账号",
     "Lossless downloads", "无损下载",
     "Your own .lrc and .ttml files", "你自己的 .lrc 和 .ttml 文件",

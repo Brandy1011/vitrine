@@ -9,6 +9,7 @@
 #import "SLLocalPlayer.h"
 #import "SLSoulseekAccountPage.h"
 #import "SLSoulseek.h"
+#import "SLMultiSources.h"
 
 static NSString *slSize(unsigned long long bytes) {
     if (bytes >= 1000000000ull) return [NSString stringWithFormat:@"%.2f GB", bytes / 1e9];
@@ -432,7 +433,7 @@ static NSString *slSize(unsigned long long bytes) {
     _searchStatus.text = [NSString stringWithFormat:@"正在下载 %@…", title];
     [self.tableView reloadData];
     __weak SLDownloadsPage *weak = self;
-    SLDownloadLossless(title, artist, duration, nil, ^(NSURL *path, NSString *error) {
+    SLDownloadLosslessChain(title, artist, duration, nil, ^(NSURL *path, NSString *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             SLDownloadsPage *strong = weak;
             if (!strong) return;

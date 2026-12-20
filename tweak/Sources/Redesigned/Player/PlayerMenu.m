@@ -20,6 +20,7 @@
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/Pixie/PixieDownloads.h"
 #import "Shared/Lossless/SLSoulseek.h"
+#import "Shared/Lossless/SLMultiSources.h"
 #import "Shared/Lossless/SLDownloadToast.h"
 #import "Shared/Lossless/SLDownloadsPage.h"
 #import "Settings/SGPageStyle.h"
@@ -391,7 +392,7 @@ static UIAction *soulseekItem(void) {
     UIAction *action = [UIAction actionWithTitle:SGL(@"Download lossless") image:symbol(@"arrow.down.circle") identifier:nil
                                          handler:^(UIAction *picked) {
         SLDownloadToast *toast = [SLDownloadToast showForTitle:title artist:artist];
-        toast.operation = SLDownloadLossless(title, artist, duration,
+        toast.operation = SLDownloadLosslessChain(title, artist, duration,
             ^(SLDownloadPhase phase, double fraction, NSString *source) {
                 [toast updatePhase:phase fraction:fraction source:source];
             },

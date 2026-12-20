@@ -1632,7 +1632,7 @@ const char *const SGLanguage_ja[] = {
     "Asking…", "問い合わせ中…",
     "Download lossless", "ロスレスをダウンロード",
     "Auto-download lossless", "ロスレスを自動ダウンロード",
-    "Fetch each song from Soulseek as it plays", "再生時に Soulseek から各曲を取得",
+    "Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays", "再生時に KuGou、Kuwo、Migu、Bandcamp、Soulseek の順に FLAC を取得",
     "Earlier %.1f s", "%.1f秒早める",
     "Fetch Lyrics Again", "歌詞を再取得",
     "Follows speed", "速度に追従",

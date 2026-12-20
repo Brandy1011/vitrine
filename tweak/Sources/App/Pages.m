@@ -206,7 +206,7 @@ UIViewController *SGPlayerSettingsPage(void) {
 
     [sections addObject:SGNotedSection(@"Lossless", @[
         SGOptionRow(@"Lossless files", @"Your own FLACs in place of Spotify's stream", SGKeyLossless),
-        SGSwitchRow(@"Auto-download lossless", @"Fetch each song from Soulseek as it plays", SGKeySoulseekAutoDownload),
+        SGSwitchRow(@"Auto-download lossless", @"Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays", SGKeySoulseekAutoDownload),
         SGIndexedPageRow(@"Soulseek account", ^UIViewController *{ return [SLSoulseekAccountPage new]; }),
         SGIndexedPageRow(@"Lossless downloads", ^UIViewController *{ return [SLDownloadsPage new]; }),
     ], @"Put FLAC or ALAC files in Files › Spotify › Lossless. A file plays when its title and length match the song "

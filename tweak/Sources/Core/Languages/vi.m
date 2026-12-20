@@ -1639,7 +1639,7 @@ const char *const SGLanguage_vi[] = {
     "Original pitch", "Original pitch",
     "Download lossless", "Download lossless",
     "Auto-download lossless", "Auto-download lossless",
-    "Fetch each song from Soulseek as it plays", "Fetch each song from Soulseek as it plays",
+    "Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays", "Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays",
     "Soulseek account", "Soulseek account",
     "Lossless downloads", "Lossless downloads",
     "Your own .lrc and .ttml files", "Tệp .lrc và .ttml của riêng bạn",
