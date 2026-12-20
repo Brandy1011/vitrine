@@ -347,9 +347,22 @@ static void checkRestart(Audio song) {
     SGDSPEngineRestart(engine);
     Audio second = copyAudio(quiet);
     run(engine, second, kPatternOdd);
-    float largest;
-    size_t differ = delayedDifferences(quiet, second, &largest);
-    CHECK(differ == 0, "after a restart the stream starts over one block late (%zu samples differ)", differ);
+    // The held tail fades out and the new stream fades in over the first two blocks; after them the
+    // stream is exact one block late again, and no step across the join is sharper than the song's own.
+    size_t exact = 0;
+    for (size_t i = kSGDSPEngineBlock * 2; i < second.frames; i++)
+        exact += second.left[i] == quiet.left[i - kSGDSPEngineBlock] && second.right[i] == quiet.right[i - kSGDSPEngineBlock];
+    CHECK(exact == second.frames - kSGDSPEngineBlock * 2,
+          "after a restart's crossfade the stream is exact one block late (%zu of %zu samples)", exact,
+          second.frames - kSGDSPEngineBlock * 2);
+    float songStep = 0, joinStep = fmaxf(fabsf(second.left[0] - first.left[first.frames - 1]),
+                                         fabsf(second.right[0] - first.right[first.frames - 1]));
+    for (size_t i = 1; i < quiet.frames; i++)
+        songStep = fmaxf(songStep, fmaxf(fabsf(quiet.left[i] - quiet.left[i - 1]), fabsf(quiet.right[i] - quiet.right[i - 1])));
+    for (size_t i = 1; i < kSGDSPEngineBlock * 2; i++)
+        joinStep = fmaxf(joinStep, fmaxf(fabsf(second.left[i] - second.left[i - 1]), fabsf(second.right[i] - second.right[i - 1])));
+    CHECK(joinStep <= songStep, "a restart crosses through silence without a pop (largest step %.4f, the song's own %.4f)",
+          joinStep, songStep);
     freeAudio(first);
     freeAudio(second);
     freeAudio(quiet);
@@ -1068,9 +1081,12 @@ static void checkRateAndReset(Audio song) {
     quiet.frames = (size_t)kRate * 3;
     Audio out = copyAudio(quiet);
     run(engine, out, kPatternMixed);
-    float largest;
-    size_t differ = delayedDifferences(quiet, out, &largest);
-    CHECK(differ == 0, "after a reset every effect is off and the output is the input one block later (%zu differ)", differ);
+    size_t exact = 0;
+    for (size_t i = kSGDSPEngineBlock * 2; i < out.frames; i++)
+        exact += out.left[i] == quiet.left[i - kSGDSPEngineBlock] && out.right[i] == quiet.right[i - kSGDSPEngineBlock];
+    CHECK(exact == out.frames - kSGDSPEngineBlock * 2,
+          "after a reset and its crossfade every effect is off and the output is the input one block later (%zu of %zu exact)",
+          exact, out.frames - kSGDSPEngineBlock * 2);
     freeAudio(a);
     freeAudio(quiet);
     freeAudio(out);

@@ -292,8 +292,8 @@ static void listenTo(AudioUnit unit) {
     if (!unit) return;
     AudioUnitRemoveRenderNotify(unit, rendered, unit);
     if (!readFormat(unit)) return;
-    // The sound held from before the output stopped, or from another output, would play first; the stream
-    // starts over instead.
+    // The sound held from before the output stopped, or from another output, fades out and the new
+    // stream fades in, so the cut does not pop.
     SGDSPEngine *engine = atomic_load(&sg_engine);
     if (engine) SGDSPEngineRestart(engine);
     OSStatus status = AudioUnitAddRenderNotify(unit, rendered, unit);

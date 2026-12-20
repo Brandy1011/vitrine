@@ -422,7 +422,10 @@ Shared:
                   reads it, switch on or off (SGAudioSetOutputReader: the player's Visualizer). The buffers are in the unit's output format, the
                   hardware's, not the client format Spotify sets. The music can move to another output while the old
                   one's render is still in the notify, so a flag lets one render thread in at a time and the other's
-                  buffer passes untouched: one engine never runs on two threads. A flat Graphic EQ curve installs no
+                  buffer passes untouched: one engine never runs on two threads. When the stream stops and starts
+                  again (a skip, a pause, the music moving output) the engine crosses through silence instead of
+                  discarding the block it holds: the held tail, Spotify's own fade-out included, fades out and the
+                  new stream's first block fades in, so the cut does not pop. A flat Graphic EQ curve installs no
                   stage, the compander with every amount at 0 is not run, and a frequency a GraphicEQ text gives twice
                   keeps the gain given last (SGDSPFilters.m). The effects are the SGDSP*.m files, on Accelerate,
                   Apple's Reverb2 unit, libbs2b and EEL2 (vendor/audio). Settings apply as they change, on a queue of
@@ -1006,7 +1009,8 @@ Documents/Lossless folder (Files app › Spotify › Lossless) plays in place of
   normalized correlation under 0.8 is another recording or master, and Spotify's sound stays. The file plays
   from that frame at the gain that matches Spotify's loudness (`SGLosslessEngine.m`).
 - **Playback:** a static 2^19-frame ring that a worker thread fills ahead of where Spotify plays. A block the
-  ring does not hold yet keeps Spotify's sound. The swap is in Shared/Player's source selector, before Sing.
+  ring does not hold yet keeps Spotify's sound. The swap is in Shared/Player's source selector, before Sing,
+  and crossfades over 2048 frames in and out, so neither the swap in nor the cut back at a skip pops.
 - **Data:** Spotify still downloads and decodes its own copy, and it downloads a song as it starts. So while
   the next song in its queue has a file, Spotify's quality is set to low, and the user's value comes back
   afterwards, also at the next launch (`LosslessQuality.x`).

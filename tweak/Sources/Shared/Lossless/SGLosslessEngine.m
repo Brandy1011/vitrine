@@ -9,6 +9,7 @@
 #import "Shared/Player/SpeedPitch.h"
 #import <Accelerate/Accelerate.h>
 #import <AudioToolbox/AudioToolbox.h>
+#import <math.h>
 #import <stdatomic.h>
 
 enum { kIdle, kArmed, kFull };
@@ -73,24 +74,88 @@ static double sg_playRate;
 static _Atomic uint32_t sg_gainBits;
 static _Atomic uint64_t sg_replaced;
 
+// The swap in and out crossfades over this many frames: replacing a whole buffer at once cuts from
+// Spotify's sample to the file's (and back at a skip), which pops even when the two are aligned and
+// gain-matched, their waveforms never being identical.
+enum { kBlend = 2048, kBlendScratch = 8192 };
+static float sg_blendL[kBlendScratch], sg_blendR[kBlendScratch];
+// The render thread's alone (the selector runs there, on the music's output only).
+static uint64_t sg_blendEpoch, sg_lastAssetEnd;
+static uint32_t sg_blendedIn, sg_blendedOut;
+static bool sg_replacing;
+
+static float blendGain(void) {
+    uint32_t bits = atomic_load(&sg_gainBits);
+    float gain;
+    memcpy(&gain, &bits, sizeof gain);
+    return gain;
+}
+
+// Spotify's samples in data crossfaded to the file's in the scratch (toFile) or back, over kBlend
+// frames from where the blend has reached.
+static void blend(AudioBufferList *data, UInt32 frames, uint32_t done, bool toFile) {
+    float *l = data->mBuffers[0].mData, *r = data->mBuffers[1].mData;
+    for (UInt32 i = 0; i < frames; i++) {
+        float w = done + i + 1 >= kBlend ? 1 : (float)(0.5 - 0.5 * cos(M_PI * (done + i + 1) / kBlend));
+        if (!toFile) w = 1 - w;
+        l[i] += (sg_blendL[i] - l[i]) * w;
+        r[i] += (sg_blendR[i] - r[i]) * w;
+    }
+}
+
 static void selector(AudioUnit output, uint64_t epoch, double sourceFrame, double rate, UInt32 frames, AudioBufferList *data) {
     if (data->mNumberBuffers != 2 || !data->mBuffers[0].mData || !data->mBuffers[1].mData
         || data->mBuffers[0].mDataByteSize < frames * sizeof(float) || data->mBuffers[1].mDataByteSize < frames * sizeof(float)) return;
     capture(output, epoch, sourceFrame, rate, frames, data);
     atomic_fetch_add(&sg_readers, 1);
+    bool replaced = false;
     if (atomic_load(&sg_live) && epoch == sg_playEpoch && epoch == SGPlayerSourceEpoch() && output == sg_playUnit
         && rate == sg_playRate && sourceFrame >= sg_playSource) {
         uint64_t at = sg_playAsset + ((uint64_t)sourceFrame - sg_playSource);
         float *l = data->mBuffers[0].mData, *r = data->mBuffers[1].mData;
-        if (ringRead(at, frames, l, r)) {
-            uint32_t bits = atomic_load(&sg_gainBits);
-            float gain;
-            memcpy(&gain, &bits, sizeof gain);
+        if (epoch != sg_blendEpoch || !sg_replacing) {
+            sg_blendEpoch = epoch;
+            sg_blendedIn = 0;
+            sg_blendedOut = 0;
+        } else if (sg_blendedOut) {
+            // Fading out and the file plays again: fade back in from the mix reached.
+            sg_blendedIn = kBlend - sg_blendedOut;
+            sg_blendedOut = 0;
+        }
+        if (sg_blendedIn < kBlend && frames <= kBlendScratch && ringRead(at, frames, sg_blendL, sg_blendR)) {
+            float gain = blendGain();
+            vDSP_vsmul(sg_blendL, 1, &gain, sg_blendL, 1, frames);
+            vDSP_vsmul(sg_blendR, 1, &gain, sg_blendR, 1, frames);
+            blend(data, frames, sg_blendedIn, true);
+            sg_blendedIn = MIN(sg_blendedIn + frames, (uint32_t)kBlend);
+            replaced = true;
+        } else if (ringRead(at, frames, l, r)) {
+            float gain = blendGain();
             vDSP_vsmul(l, 1, &gain, l, 1, frames);
             vDSP_vsmul(r, 1, &gain, r, 1, frames);
+            sg_blendedIn = kBlend;
+            replaced = true;
+        }
+        if (replaced) {
+            sg_lastAssetEnd = at + frames;
+            sg_blendedOut = 0;
             atomic_fetch_add_explicit(&sg_replaced, frames, memory_order_relaxed);
         }
     }
+    // Fading out from a blend in that never finished starts at the mix it had reached.
+    if (!replaced && sg_replacing && !sg_blendedOut && sg_blendedIn < kBlend) sg_blendedOut = kBlend - sg_blendedIn;
+    if (!replaced && sg_replacing && sg_blendedOut < kBlend && frames <= kBlendScratch
+        && ringRead(sg_lastAssetEnd + sg_blendedOut - (kBlend - sg_blendedIn), frames, sg_blendL, sg_blendR)) {
+        // The file stops playing here (a skip, a seek, the ring running dry): its tail, which the
+        // writer filled ahead, fades out over Spotify's sound instead of cutting to it.
+        float gain = blendGain();
+        vDSP_vsmul(sg_blendL, 1, &gain, sg_blendL, 1, frames);
+        vDSP_vsmul(sg_blendR, 1, &gain, sg_blendR, 1, frames);
+        blend(data, frames, sg_blendedOut, false);
+        sg_blendedOut += frames;
+        replaced = sg_blendedOut < kBlend;   // still fading: the next buffer carries on
+    }
+    sg_replacing = replaced;
     atomic_fetch_sub(&sg_readers, 1);
 }
 

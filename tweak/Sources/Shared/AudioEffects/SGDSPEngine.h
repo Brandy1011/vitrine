@@ -58,8 +58,9 @@ bool SGDSPEngineSetLiveprog(SGDSPEngine *engine, bool on, const char *script, ch
 
 // Replaces `frames` samples of each lane with the processed sound one block before them.
 void SGDSPEngineProcess(SGDSPEngine *engine, float *left, float *right, uint32_t frames);
-// The next SGDSPEngineProcess starts over from a block of silence, for a stream that stopped and starts
-// again (the sound held from before it would otherwise play first). Any thread.
+// The next SGDSPEngineProcess crosses from the old stream to the new one through silence: the block
+// held in the ring fades out and the new stream's first block fades in, so a stream that stopped and
+// starts again (a skip, a pause) does not pop at the cut. Any thread.
 void SGDSPEngineRestart(SGDSPEngine *engine);
 
 #pragma mark - diagnostics, any thread

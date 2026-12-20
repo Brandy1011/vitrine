@@ -68,10 +68,12 @@ struct SGDSPEngine {
     float balanceTarget[2], balance[2];   // the left and right gains the balance asks for, and the ones reached
 
     // The render thread's alone.
+    uint32_t fadeOut, fadeOutLength, fadeWait, fadeIn;   // a restart's transition: tail out, silence, new stream in
     uint32_t fill;                    // frames in the block being gathered
     uint64_t written, read;           // frames into and out of the ring, the written ones a block ahead
     float blockLeft[kSGDSPEngineBlock], blockRight[kSGDSPEngineBlock];
     float fromLeft[kSGDSPEngineBlock], fromRight[kSGDSPEngineBlock];
+    float tailLeft[kSGDSPEngineBlock], tailRight[kSGDSPEngineBlock];   // a restart's kept tail
     float ringLeft[kRing], ringRight[kRing];
 
     atomic_uint_fast64_t blocks, dry, faults;
@@ -300,8 +302,55 @@ static void runBlock(SGDSPEngine *engine) {
     engine->written += kSGDSPEngineBlock;
 }
 
+// A stream that stopped and starts again (a skip, a pause, the music moving output): the frames held
+// in the ring are the old stream's tail, Spotify's own fade-out of it included. Discarding them for a
+// block of silence cuts the sound hard at whatever sample it stopped on, which pops. Instead the tail
+// is kept aside and faded out over the frames held, the ring starts over primed with silence, and the
+// new stream's first block fades in: the join is silence, with no step either side of it. The partial
+// block being gathered goes with the old stream; completing it with the new one's frames would put
+// their join inside a block at whatever gain the fade had reached.
+static void beginRestart(SGDSPEngine *engine) {
+    if (engine->fadeOut || engine->fadeWait || engine->fadeIn) return;   // a transition under way carries on
+    uint32_t held = (uint32_t)(engine->written - engine->read);
+    if (held > kSGDSPEngineBlock) held = kSGDSPEngineBlock;
+    for (uint32_t i = 0; i < held; i++) {
+        uint64_t at = (engine->read + i) & (kRing - 1);
+        engine->tailLeft[i] = engine->ringLeft[at];
+        engine->tailRight[i] = engine->ringRight[at];
+    }
+    startOver(engine);
+    engine->fadeOut = engine->fadeOutLength = held;
+    engine->fadeWait = kSGDSPEngineBlock - held;
+    engine->fadeIn = kSGDSPEngineBlock;
+}
+
+// The restart transition on the frames just handed out, in place: the kept tail over the ring's
+// silence, then silence, then the new stream's first block under the ramp.
+static void transition(SGDSPEngine *engine, float *left, float *right, uint32_t frames) {
+    for (uint32_t i = 0; i < frames; i++) {
+        if (engine->fadeOut) {
+            uint32_t at = engine->fadeOutLength - engine->fadeOut;
+            float gain = (float)(0.5 + 0.5 * cos(M_PI * (at + 1) / engine->fadeOutLength));
+            left[i] = engine->tailLeft[at] * gain;
+            right[i] = engine->tailRight[at] * gain;
+            engine->fadeOut--;
+        } else if (engine->fadeWait) {
+            left[i] = 0;
+            right[i] = 0;
+            engine->fadeWait--;
+        } else if (engine->fadeIn) {
+            float gain = sg_ramp[kSGDSPEngineBlock - engine->fadeIn];
+            left[i] *= gain;
+            right[i] *= gain;
+            engine->fadeIn--;
+        } else {
+            return;
+        }
+    }
+}
+
 void SGDSPEngineProcess(SGDSPEngine *engine, float *left, float *right, uint32_t frames) {
-    if (atomic_exchange_explicit(&engine->restart, false, memory_order_acquire)) startOver(engine);
+    if (atomic_exchange_explicit(&engine->restart, false, memory_order_acquire)) beginRestart(engine);
     uint32_t in = 0, out = 0;
     while (in < frames) {
         uint32_t take = kSGDSPEngineBlock - engine->fill;
@@ -322,6 +371,7 @@ void SGDSPEngineProcess(SGDSPEngine *engine, float *left, float *right, uint32_t
             if (count > kRing - at) count = kRing - at;
             memcpy(left + out, engine->ringLeft + at, count * sizeof(float));
             memcpy(right + out, engine->ringRight + at, count * sizeof(float));
+            if (engine->fadeOut || engine->fadeWait || engine->fadeIn) transition(engine, left + out, right + out, count);
             engine->read += count;
             out += count;
         }
