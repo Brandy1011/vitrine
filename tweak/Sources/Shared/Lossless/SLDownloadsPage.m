@@ -122,6 +122,7 @@ static NSString *slSize(unsigned long long bytes) {
     NSArray<NSDictionary *> *_searchResults;
     NSString *_playingURI;
     BOOL _scanning;
+    CGFloat _headerWidth;
 }
 
 - (instancetype)init {
@@ -135,7 +136,7 @@ static NSString *slSize(unsigned long long bytes) {
     self.tableView.rowHeight = 88;
     self.tableView.tableFooterView = [UIView new];
 
-    _header = [UIView new];
+    _header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 168)];
     _total = [UILabel new];
     _total.font = [UIFont systemFontOfSize:30 weight:UIFontWeightBold];
     _total.textColor = UIColor.whiteColor;
@@ -194,7 +195,11 @@ static NSString *slSize(unsigned long long bytes) {
     [super viewDidLayoutSubviews];
     SGInsetForBars(self.tableView);
     CGFloat width = self.tableView.bounds.size.width;
-    if (fabs(_header.frame.size.width - width) > 0.5) {
+    // The table resizes the header's width itself, so its frame cannot say whether the subviews were laid out:
+    // remember the width they were laid out for. Without this the header stays 0 tall and only the switch,
+    // the one subview with an intrinsic frame, shows at the top left over the first row.
+    if (width > 0 && fabs(_headerWidth - width) > 0.5) {
+        _headerWidth = width;
         _header.frame = CGRectMake(0, 0, width, 168);
         _total.frame = CGRectMake(20, 14, width - 40, 36);
         _count.frame = CGRectMake(20, 52, width - 40, 20);
