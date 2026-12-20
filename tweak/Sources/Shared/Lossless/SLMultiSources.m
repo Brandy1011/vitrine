@@ -423,20 +423,25 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         NSString *name = field(@"NAME") ?: field(@"SONGNAME");
         NSString *artist = [field(@"ARTIST") stringByReplacingOccurrencesOfString:@"\\\\u0026" withString:@"&"];
         double dur = field(@"DURATION").doubleValue;
-        NSString *minfo = field(@"N_MINFO") ?: @"";
+        NSString *minfo = field(@"MINFO") ?: field(@"N_MINFO") ?: @"";
         if (!rid.length || ![minfo containsString:@"format:flac"]) continue;
         if (!fits(name, artist, dur, self.title, self.artist, self.duration)) continue;
         tried++;
-        for (NSString *br in @[@"2000kflac", @"flac"]) {
-            NSString *url = urlWithParams(@"https://mobi.kuwo.cn/mobi.s",
-                @{@"f": @"web", @"source": @"kwplayercar_ar_6.0.0.9_B_jiakong_vh.apk", @"from": @"PC",
-                  @"type": @"convert_url_with_sign", @"br": br, @"rid": rid, @"user": user});
+        for (NSString *br in @[@"2000kflac", @"4000kflac"]) {
+            // changenotice is the verified host; mobi.kuwo.cn region-blocks some exits.
+            NSString *url = urlWithParams(@"https://changenotice.kuwo.cn/mobi.s",
+                @{@"f": @"web", @"source": @"kwplayer_ar_9.2.2.1", @"from": @"PC",
+                  @"type": @"convert_url_with_sign", @"surl": @"1", @"br": br, @"rid": rid, @"user": user});
             id got = httpJSON(@"GET", url, nil, nil);
             NSDictionary *d = [got isKindOfClass:NSDictionary.class] ? got[@"data"] : nil;
-            // VIP songs are silently downgraded to a placeholder MP3: format must say flac.
+            // VIP songs are silently downgraded to one placeholder MP3 (bitrate 1, 11s,
+            // another rid): every field must agree before trusting the link.
             if (![d isKindOfClass:NSDictionary.class]) continue;
-            if (![str(d[@"format"]).lowercaseString containsString:@"flac"]) continue;
-            NSString *u = str(d[@"url"]);
+            if (![str(d[@"format"]).lowercaseString isEqualToString:@"flac"]) continue;
+            if (num(d[@"bitrate"]) < 1000) continue;
+            if (str(d[@"rid"]).length && ![str(d[@"rid"]) isEqualToString:rid]) continue;
+            if (dur > 0 && num(d[@"duration"]) > 0 && llabs(num(d[@"duration"]) - (long long)dur) > 2) continue;
+            NSString *u = str(d[@"surl"]) ?: str(d[@"url"]);
             if (!u.length || [u isEqualToString:@"None"]) continue;
             NSURL *file = [self fetchFLAC:u source:@"酷我 FLAC" headers:nil];
             if (file) return file;
@@ -549,14 +554,46 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
         }
         NSData *dlData = http(@"GET", downloadPage, nil, nil, NULL, NULL);
         NSString *dlHTML = dlData ? [[NSString alloc] initWithData:dlData encoding:NSUTF8StringEncoding] : nil;
-        NSRegularExpression *dre = [NSRegularExpression regularExpressionWithPattern:
-            @"\"flac\"\\s*:\\s*\\{[^}]*\"url\"\\s*:\\s*\"([^\"]+)\"" options:0 error:nil];
-        NSTextCheckingResult *dm = dlHTML ? [dre firstMatchInString:dlHTML options:0
-                                        range:NSMakeRange(0, dlHTML.length)] : nil;
-        if (!dm) continue;
-        NSString *u = [[dlHTML substringWithRange:[dm rangeAtIndex:1]]
-            stringByReplacingOccurrencesOfString:@"\\/" withString:@"/"];
-        NSURL *file = [self fetchFLAC:u source:@"Bandcamp FLAC" headers:nil];
+        if (!dlHTML.length) continue;
+        // pagedata data-blob holds digital_items[].downloads.flac.url (a track is a bare
+        // FLAC; an album would be a zip, which verifyFLAC rejects and we fall through).
+        NSRegularExpression *bre = [NSRegularExpression regularExpressionWithPattern:
+            @"data-blob=\"([^\"]+)\"" options:0 error:nil];
+        NSTextCheckingResult *bm = [bre firstMatchInString:dlHTML options:0
+                                        range:NSMakeRange(0, dlHTML.length)];
+        if (!bm) continue;
+        NSString *blob = [[dlHTML substringWithRange:[bm rangeAtIndex:1]]
+            stringByReplacingOccurrencesOfString:@"&quot;" withString:@"\""];
+        blob = [blob stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+        id pagedata = [NSJSONSerialization JSONObjectWithData:
+                       [blob dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        NSString *u = nil;
+        NSArray *items = [pagedata isKindOfClass:NSDictionary.class]
+            ? (pagedata[@"digital_items"] ?: pagedata[@"download_items"]) : nil;
+        for (NSDictionary *item in ([items isKindOfClass:NSArray.class] ? items : @[])) {
+            u = str(item[@"downloads"][@"flac"][@"url"]);
+            if (u.length) break;
+        }
+        if (!u.length) continue;
+        u = [u stringByReplacingOccurrencesOfString:@"\\/" withString:@"/"];
+        // The pagedata link is usually expired on arrival; statdownload exchanges it for a
+        // live one (JSON download_url, or a JS wrapper whose retry_url is the live link).
+        NSString *stat = [u stringByReplacingOccurrencesOfString:@"/download/" withString:@"/statdownload/"];
+        stat = [stat stringByAppendingFormat:@"%@.rand=%lld&.vrs=1",
+                [stat containsString:@"?"] ? @"&" : @"?",
+                (long long)(NSDate.date.timeIntervalSince1970 * 1000)];
+        NSData *statData = http(@"GET", stat, nil, nil, NULL, NULL);
+        NSString *statText = statData ? [[NSString alloc] initWithData:statData encoding:NSUTF8StringEncoding] : nil;
+        NSString *live = nil;
+        if (statText.length) {
+            NSRegularExpression *lre = [NSRegularExpression regularExpressionWithPattern:
+                @"\"(?:download_url|retry_url)\"\\s*:\\s*\"([^\"]+)\"" options:0 error:nil];
+            NSTextCheckingResult *lm = [lre firstMatchInString:statText options:0
+                                            range:NSMakeRange(0, statText.length)];
+            if (lm) live = [[statText substringWithRange:[lm rangeAtIndex:1]]
+                stringByReplacingOccurrencesOfString:@"\\/" withString:@"/"];
+        }
+        NSURL *file = [self fetchFLAC:live ?: u source:@"Bandcamp FLAC" headers:nil];
         if (file) return file;
     }
     return nil;
