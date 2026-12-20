@@ -1638,6 +1638,8 @@ const char *const SGLanguage_it[] = {
     "Follows speed", "Follows speed",
     "Original pitch", "Original pitch",
     "Download lossless", "Download lossless",
+    "Auto-download lossless", "Auto-download lossless",
+    "Fetch each song from Soulseek as it plays", "Fetch each song from Soulseek as it plays",
     "Soulseek account", "Soulseek account",
     "Lossless downloads", "Lossless downloads",
     "Your own .lrc and .ttml files", "I tuoi file .lrc e .ttml",

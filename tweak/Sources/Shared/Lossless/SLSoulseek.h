@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 
+#define SGKeySoulseekAutoDownload @"spotifyglass.soulseek.autoDownload"   // on unless switched off
+
 NS_ASSUME_NONNULL_BEGIN
 
 // The Lossless downloader: a small Soulseek client. It signs in with the account saved in Mod Settings >

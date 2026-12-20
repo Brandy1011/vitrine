@@ -10,6 +10,9 @@
 #import "SGAnchor.h"
 
 static void event(NSString *kind, NSString *evidence) {
+    #if !SG_DRIVER
+    if (!SGHidden(SGKeyLossless)) return;   // installed either way; auto-download may turn it on live
+    #endif
     SGPlayerInvalidateSource();
     uint64_t epoch = SGPlayerSourceEpoch(), host = mach_absolute_time();
     dispatch_block_t log = ^{ SGAnchorLog(kind, evidence, epoch, host); };
@@ -77,9 +80,6 @@ static void event(NSString *kind, NSString *evidence) {
 %end
 
 %ctor {
-    #if !SG_DRIVER
-    if (!SGHidden(SGKeyLossless)) return;
-    #endif
     %init;
     dispatch_async(dispatch_get_main_queue(), ^{
         static SGSourceEvents *observer;

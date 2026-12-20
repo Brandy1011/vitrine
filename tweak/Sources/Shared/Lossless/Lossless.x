@@ -22,8 +22,9 @@ static dispatch_queue_t sg_storeQueue;
     BOOL _busy, _looked, _looking, _nextHas, _nextLooking;
     NSString *_next;
     NSTimer *_ticker;
-    NSDate *_folderChanged;
-    double _folderCheckedAt;
+    NSDate *_folderChanged, *_currentFolderChanged;
+    double _folderCheckedAt, _currentCheckedAt;
+    BOOL _currentChecking;
     int _failures;
     uint64_t _gaveUpEpoch;
     double _retryAt;
@@ -44,6 +45,11 @@ static dispatch_queue_t sg_storeQueue;
 }
 
 - (void)tick {
+    // Installed either way so Soulseek auto-download can turn lossless on mid-song; off does no work.
+    if (!SGHidden(SGKeyLossless)) {
+        if (_path) { SGLosslessStop(YES); _path = nil; _looked = NO; }
+        return;
+    }
     SPTPlayerState *state = SGPlayerState();
     NSString *track = SGURIString(state.track.URI);
     if (![track isEqualToString:_track]) {
@@ -71,6 +77,27 @@ static dispatch_queue_t sg_storeQueue;
                     SGLog(@"lossless: %@ (%.1f s): %@", track, duration, path.lastPathComponent ?: @"no file");
                 }
                 [self tick];
+            });
+        });
+    }
+    // A file can land mid-song (Soulseek auto-download): when the folder changes and this track has
+    // none yet, look again so it swaps in without waiting for the next play.
+    if (track && _looked && !_path && !_currentChecking
+        && CFAbsoluteTimeGetCurrent() - _currentCheckedAt >= 2.5) {
+        _currentChecking = YES;
+        _currentCheckedAt = CFAbsoluteTimeGetCurrent();
+        NSDate *prevChanged = _currentFolderChanged;
+        dispatch_async(sg_storeQueue, ^{
+            NSDate *changed = [NSFileManager.defaultManager attributesOfItemAtPath:SGLosslessStoreDirectory() error:NULL].fileModificationDate;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self->_currentChecking = NO;
+                if (changed && ![changed isEqualToDate:prevChanged]) {
+                    self->_currentFolderChanged = changed;
+                    if (prevChanged && [track isEqualToString:self->_track] && !self->_path) {
+                        self->_looked = NO;
+                        [self tick];
+                    }
+                }
             });
         });
     }
@@ -147,7 +174,6 @@ static dispatch_queue_t sg_storeQueue;
 @end
 
 %ctor {
-    if (!SGHidden(SGKeyLossless)) return;
     sg_storeQueue = dispatch_queue_create("spotifyglass.lossless.store", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
     dispatch_async(dispatch_get_main_queue(), ^{
         static SGLosslessCoordinator *coordinator;
