@@ -218,6 +218,7 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
     }
     NSError *err = nil;
     if (![NSFileManager.defaultManager moveItemAtPath:part toPath:dest error:&err]) return nil;
+    // logged: downloaded file name only
     SGLog(@"lossless chain: %@ delivered %@ (%@)", source, dest.lastPathComponent, info ?: @"");
     return [NSURL fileURLWithPath:dest];
 }

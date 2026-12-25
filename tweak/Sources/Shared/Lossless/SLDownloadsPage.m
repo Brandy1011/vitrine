@@ -462,6 +462,7 @@ static NSString *slSize(unsigned long long bytes) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"无法删除文件"
             message:error.localizedDescription ?: @"文件无法移除。" preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        // appearance: error alert over the downloads page, dark already
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }

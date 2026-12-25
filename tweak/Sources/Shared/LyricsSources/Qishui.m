@@ -446,6 +446,7 @@ static SGLyricsResult *resultIn(NSArray<SGKaraokeLine *> *lines, BOOL wordTimed)
         if (error) {
             // The same block that refuses search, most likely; the stage gives up rather than
             // spending the remaining forms on it.
+            // logged: track id and status only
             SGLog(@"qishui: seo_track for %@ failed: status %ld, error %@", track[@"id"], (long)response.statusCode, error);
             [self finish:nil];
             return;
@@ -559,12 +560,14 @@ SGLyricsAsk SGQishuiAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *r
     }
     id enabled = [NSUserDefaults.standardUserDefaults objectForKey:kSignerEnabledKey];
     if ([enabled respondsToSelector:@selector(boolValue)] && ![enabled boolValue]) {
+        // logged: song title for lyrics debugging
         SGLog(@"qishui: signer disabled in settings, skipping Qishui for '%@' by '%@'", title, lead);
         done(nil);
         return;
     }
     NSInteger blocked = circuitRemaining();
     if (blocked > 0) {
+        // logged: song title for lyrics debugging
         SGLog(@"qishui: empty-body circuit active (%lds left), skipping Qishui for '%@' by '%@'",
               (long)blocked, title, lead);
         done(nil);

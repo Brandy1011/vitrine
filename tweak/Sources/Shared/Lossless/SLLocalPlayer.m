@@ -81,6 +81,7 @@ static BOOL SLVirtualStateIs(SPTPlayerState *state) {
     NSError *error = nil;
     AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:entry[@"path"]] error:&error];
     if (!player) {
+        // logged: local file name only, user's own diagnostics
         SGLog(@"lossless: can't play %@ (%@)", entry[@"path"], error.localizedDescription);
         // A file iOS can't open: try the next one rather than stop dead.
         return index + 1 < (NSInteger)_queue.count ? [self start:index + 1] : ([self stop], NO);

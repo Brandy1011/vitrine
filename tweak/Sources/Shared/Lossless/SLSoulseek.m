@@ -1000,6 +1000,7 @@ static NSTimeInterval slNow(void) {
             NSMutableData *queue = [NSMutableData data];
             slPutData(queue, result.rawPath);     // the name exactly as the peer sent it
             if (slSendAll(fd, slFrame(init)) && slSendAll(fd, slMessage(43, queue))) {
+                // logged: peer file name needed to debug queue
                 SGLog(@"lossless: queued %@ at %@ (slot free: %d)", result.path, result.username, result.slotFree);
                 [self peerLoop:fd user:result.username searchOnly:NO];
             } else {
@@ -1115,6 +1116,7 @@ static NSTimeInterval slNow(void) {
                 self.result = [NSURL fileURLWithPath:destination];
                 break;
             }
+            // logged: peer file name needed to debug failures
             SGLog(@"lossless: %@ at %@ failed (%@), trying the next peer", candidate.path, candidate.username, error);
             lastReason = error;
             if (session.lost) break;   // every other peer would fail the same way
