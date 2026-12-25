@@ -13,9 +13,9 @@ repository root. Mod Settings and the native and redesigned looks are described 
 
 ## Where people find it
 
-- **Mod Settings.** Its last row, Pixie Download Manager, opens Pixie's page (Pixie 1.5). Its sections are
+- **Mod Settings.** The row Pixie Download Manager, under More beside About and Clover, opens Pixie's page (Pixie 1.5). Its sections are
   Download and Offline Backup (the Downloads row: Spotify's Offline access switch, with the backup's track
-  count; the section is hidden when the build has no Offline Backup, as on 9.1.90), Export (the export format and Downloaded tracks; hidden while Offline access is off), Lyrics (when
+  count; the section is hidden when the build has no Offline Backup), Export (the export format and Downloaded tracks; hidden while Offline access is off), Lyrics (when
   the build has offline lyrics), Troubleshooting and About. Troubleshooting holds quotas and licenses, offline devices and
   diagnostics; offline devices are only there, not on the main page. Until Spotify reports Offline access, a
   few seconds into a launch, the page shows the state of the last launch (`src/Spotify/OfflineBackup.m`). Deleting songs in Downloaded tracks removes only their
@@ -28,9 +28,18 @@ repository root. Mod Settings and the native and redesigned looks are described 
   Pixie's track download function, `SAPDownloadTrackReporting`, with `dlsym`, and shows one banner
   when the download starts and one with the result. A song that is already downloaded or
   downloading reads Downloaded or Downloading… and is dimmed (`SAPReadTrackOfflineState`).
+- **Spotify's Download Center** (9.2.10, the arrow in Your Library's header). It lists only what Spotify is downloading or
+  just downloaded. While it has nothing to list, Pixie's Downloaded tracks stands in the place of Spotify's message, with
+  its Select and Refresh in the page's bar; not while Offline access is off. A gear in the bar opens Pixie Download Manager
+  (`tweak/Sources/Shared/Pixie/DownloadCenter.x`, which gets the list from `SAPCreateOfflineLibrary`).
 - **Banners.** The result of every Pixie action shows in a glass banner at the top of the screen,
   with a vibration (`src/UI/PixieFeedback.m`, `SAPShowBanner`). The vibration follows Vitrine's
   Vibrations > Controls switch. Questions and confirmations use alerts.
+- **Look.** Pixie's settings pages and Downloaded tracks look like Mod Settings' own pages, in the native and the
+  redesigned look. Vitrine's functions draw them (`tweak/Sources/Settings/SGPageStyle.h`, `SGPage.h`): the colors, fonts,
+  cards, squares, switches, headings, notes and the question before something is erased. `src/UI/VitrineLook.{h,m}` finds
+  them with `dlsym`, so a change to Mod Settings shows in Pixie too. If one of them is missing, or Pixie runs without
+  Vitrine, the pages keep a plain system look. `harness/pixie-settings` shows every page without Spotify.
 - **Languages.** Pixie's text goes through `SAPT()` (`src/UI/Localization.m`). It looks up Vitrine's
   translation function `SGL` with `dlsym`, so Pixie follows the app language chosen in Mod Settings.
   Pixie's translations are lines in Vitrine's language tables (`tweak/Sources/Core/Languages/`), and
@@ -43,9 +52,8 @@ Mac of your own: GitHub Actions runs it on one of GitHub's macOS machines.
 
 **With GitHub Actions.** In your fork, open Actions, choose **Build IPA from your own Spotify IPA**
 and press **Run workflow**. Paste the direct link to your decrypted IPA, tick **Build in Pixie**, and
-run it. The IPA is in the run's artifacts. A Spotify version with no target profile that the code-shape
-build has been run on (9.2.8) still gets Pixie, built by code shape (see "Builds without a target profile"
-below); the run's log then says so, and `::warning::` annotations name any patch whose shape was not found.
+run it. The IPA is in the run's artifacts. A Spotify version with no target profile still gets Pixie, built by
+code shape (see "Builds without a target profile" below); the run's log then says so, and `::warning::` annotations name any patch whose shape was not found.
 
 **On a Mac.** Set up the build as the README says, put the IPA in `ipa/`, then run from the
 repository root:
@@ -73,9 +81,8 @@ discovered profile records the bytes of the callback's entry, of the part that w
 the helper, and Pixie compares them at runtime before it reads a key. The checked-in 9.1.90
 profile records only the followed part, so Pixie compares only that on 9.1.90. Discovery also picks unused bytes within
 branch range for Pixie's added code, and records the build number. If any match is
-missing or ambiguous, `select_target.py` exits with code 3 and the build stops with an error and writes no IPA,
-unless the Spotify version is one the code-shape build has been run on (see "Builds without a target profile"
-below). Any other failure of the script stops the build too. The binary patch scripts
+missing or ambiguous, `select_target.py` exits with code 3 and the build goes on by code shape (see "Builds
+without a target profile" below). Any other failure of the script stops the build too. The binary patch scripts
 (`tools/patch_*.py`) check the expected instructions and UUID before they write, and the builder,
 `tools/build_vitrine_9190.py`, checks the version and build number again. The headers generated from the profile are written to a
 temporary directory; do not edit their offsets by hand.
@@ -116,13 +123,14 @@ Two patches no longer use profile addresses on any build: the restriction guard
 (`tools/patch_restriction_guard.py`, a trampoline in front of the one function whose prologue has the restriction
 setter's shape, clamping the music limits to 10,000) and the offline key request argument
 (`tools/patch_key_request_shape.py`, `mov w2, #1` to `mov w2, #0` at the call site of a code window listed in
-`tools/key_request_shapes.json`). When `select_target.py` finds no profile and discovery fails (exit code 3, as on Spotify 9.2.8),
-`scripts/pipeline.sh` runs `tools/build_vitrine_9190.py --generic`, but only for the Spotify versions this build
-has been run on: `PIXIE_CODE_SHAPE_VERSIONS`, 9.2.8 by default. For any other version, or when the script fails in
-another way, the build stops as before; set `PIXIE_CODE_SHAPE_VERSIONS` to try a version yourself. That build applies only the
+`tools/key_request_shapes.json`). When `select_target.py` finds no profile and discovery fails (exit code 3, as on Spotify 9.2.8 and 9.2.10),
+`scripts/pipeline.sh` runs `tools/build_vitrine_9190.py --generic`, on any Spotify version. When the script fails in
+another way, the build stops. That build applies only the
 patches found by code shape: the two above, the Offline access and Offline Backup defaults and offline lyrics. A
 shape that is not found skips only its own patch, with a `::warning::` line. Audio export, native trace and the
-profile's diagnostics need a profile and stay off; Pixie's export row says so at once.
+profile's diagnostics need a profile and stay off; Pixie's export row says so at once. The code-shape build was run
+on a phone with 9.2.8. On 9.2.10 (executable UUID `822de92a98b6334d9b6b32553faa105b`) it builds and finds every
+patch it applies, Offline Backup's included; that build has not been launched.
 
 The builder writes the executable's UUID, version, build number and the key request call site into the generated
 header `GenericBuild.h`. At launch `SAPRuntimeProfileAdmitted` admits such a build only when the running executable
@@ -137,6 +145,10 @@ that list from `targets/spotify-9.1.90.json`. A new source file goes in the list
 
 Pixie builds with `-fvisibility=hidden`, so a Pixie function that Vitrine finds with `dlsym` must be
 declared with `__attribute__((visibility("default")))`.
+
+The other way round, Pixie finds Vitrine's functions by name. `scripts/check-pixie.py` reads those names from Pixie's
+source and stops a `--pixie` build when the tweak no longer has one. A new function for the look goes in the list in
+`src/UI/VitrineLook.h`.
 
 With a discovered profile, three diagnostic features stay off until someone checks their layouts on
 that build: the queue flag readout, the audio source graph, and a provider lookup used only by tests.
@@ -165,8 +177,8 @@ A 304 Not Modified answer would let Spotify reuse attributes it saved before Pix
 Vitrine removes the `If-None-Match` and `If-Modified-Since` headers from the attributes request, and
 the server sends a full answer. If the server still answers 304 Not Modified, Vitrine replays the
 last answer it rewrote since the app started. That copy lives in memory only and holds one answer. If there is no copy,
-Vitrine passes the empty 304 to Spotify as it came. How the copy behaves when the account changes is
-not tested.
+Vitrine passes the empty 304 to Spotify as it came. Vitrine drops the copy when the account signs out;
+this was not tried in the app.
 
 When Pixie is in the IPA, `tweak/Sources/Shared/Pixie/PixieDownloads.m` also forces three of Spotify's
 flags on: `ios-feature-remotedownloads-ui.enable_remote_downloads`,
@@ -198,9 +210,11 @@ pair, and if either one finds no match it applies neither:
   default to on, so a fresh install has it at its first launch. The core reads the server's value only
   at the next launch.
 
-Both patches match Spotify 9.2.2 and 9.2.4. Only the 9.2.4 build was made and checked address by
-address (executable UUID `d7a6a3ae1b3a3f7c9f9029d39340d28e`). On 9.1.90 the first patch finds no match, so a 9.1.90 build has no
-Offline Backup. The builder writes the result into the generated header `OfflineBackupPatch.h`, and
+Both patches match Spotify 9.1.90, 9.2.2, 9.2.4, 9.2.6 and 9.2.10 (`tests/offline_backup_patches.py` checks them on
+executables you supply). Only the 9.2.4 build was made and checked address by address (executable UUID
+`d7a6a3ae1b3a3f7c9f9029d39340d28e`). On 9.2.10 the flag's default is shared with another flag and has no on twin,
+so the second patch writes a 16-byte copy of the default into padding for this flag alone. Offline Backup on
+9.1.90 has not been run, and Pixie adds the Your Library row only from 9.2.4 (below). The builder writes the result into the generated header `OfflineBackupPatch.h`, and
 Pixie exports it as `SAPOfflineBackupPatched`. Only when it is true:
 
 - Pixie sets the `offline-backup` account attribute to `ENABLED`, or `UNRESTRICTED` from Spotify 9.2.6,
@@ -248,10 +262,14 @@ songs have saved lyrics and their size, and deletes them all. It talks to Vitrin
   from Spotify, and a track's title and artist from Spotify's metadata (`SAPFetchOfflineLyricsMetadata`).
 - `tweak/Sources/Shared/Pixie/OfflineLyrics.x` listens for those notifications. It asks Vitrine's lyrics sources for
   one track at a time, in the order set under Lyrics sources in Mod Settings. A track no source has is logged and
-  skipped; it is asked again only when the song is downloaded again or from the Lyrics page. When the sources
+  skipped; it is asked again only when the song is downloaded again or from the Lyrics page. A track whose request
+  failed is not skipped: it is asked again at the next launch, or once the network is back after it was gone. With no
+  network nothing is asked. Cancel on the Lyrics page takes the song being asked for off the list too, and lyrics that
+  still arrive for it are saved (`harness/pixie-lyrics/`). When the sources
   change (another order, another source, word timing, Spicy Lyrics' key), every song with saved lyrics is asked
   again with the new ones; the old lines stay until new ones are saved, and stay for good where the new sources
-  have none. A refresh cut short goes on at the next launch (`spotifyglass.pixieOfflineLyricsRefresh`).
+  have none. The songs still to ask are kept for the next launch
+  (`spotifyglass.pixieOfflineLyricsRefresh`).
 - Offline, Spotify reads a downloaded song's lyrics from the table and sends no request, so the player's lines (and
   the redesigned player's lyrics button) would never come. In a build with offline lyrics (`SGPixieOfflineLyricsOn`),
   `KaraokeSource.x` asks for the playing track's lines on each track change, and when no source answers it reads back the lines saved for that song

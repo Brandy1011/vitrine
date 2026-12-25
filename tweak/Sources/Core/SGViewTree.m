@@ -1,4 +1,5 @@
 #import "SGViewTree.h"
+#import <objc/message.h>
 #import <objc/runtime.h>
 #import <os/lock.h>
 
@@ -165,6 +166,15 @@ UIView *SGFindIdentifier(UIView *root, NSString *prefix, const void *key) {
     return SGFindRemembered(root, key, ^BOOL(UIView *v) { return [v.accessibilityIdentifier hasPrefix:prefix]; });
 }
 
+UIView *SGCellContent(UIView *cell) {
+    for (UIView *sub in cell.subviews) {
+        if (!SGClassEndsWith(sub.class, @"ElevatedContentProxyView")) continue;
+        Ivar ivar = class_getInstanceVariable(sub.class, "elevatedView");
+        return (ivar ? object_getIvar(sub, ivar) : nil) ?: cell;
+    }
+    return cell;
+}
+
 void SGFindIdentifiers(UIView *root, NSUInteger count, NSString *const prefixes[], const void *const keys[], UIView *__strong out[]) {
     SGFindRememberedAll(root, count, keys, ^BOOL(NSUInteger i, UIView *v) { return [v.accessibilityIdentifier hasPrefix:prefixes[i]]; }, out);
 }
@@ -224,4 +234,17 @@ BOOL SGIsFaintWhite(CGColorRef color) {
     size_t n = CGColorGetNumberOfComponents(color);
     for (size_t i = 0; i + 1 < n; i++) if (c[i] < 0.9) return NO;
     return n >= 2;
+}
+
+// iOS 27.1's reserved regions, called by name: the SDK that builds a release may be older.
+CGRect SGFoldIn(UIView *view) {
+    SEL regions = NSSelectorFromString(@"reservedRegionsOfKind:options:");
+    if (![view respondsToSelector:regions]) return CGRectZero;
+    id kind = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"UIViewReservedRegionKind"), NSSelectorFromString(@"divisionRegionKind"));
+    const NSUInteger includeInactive = 1;
+    for (id region in ((NSArray *(*)(id, SEL, id, NSUInteger))objc_msgSend)(view, regions, kind, includeInactive)) {
+        CGRect frame = [[region valueForKey:@"frame"] CGRectValue];
+        if (frame.size.height > frame.size.width) return frame;
+    }
+    return CGRectZero;
 }

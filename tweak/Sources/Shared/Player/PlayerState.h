@@ -9,10 +9,16 @@
 // Threading: the player reports from several threads and everything here is moved onto the main one,
 // so observers are called there.
 #import <UIKit/UIKit.h>
+#import "Core/SGLog.h"
 #import "Headers/SPTPlayer.h"
 
 // A URI Spotify types as id (NSURL or NSString) as a string; nil for anything else.
 NSString *SGURIString(id uri);
+// A track as the log may name it: its title, or its URI while it has none.
+static inline NSString *SGTrackLogName(SPTPlayerTrack *track) {
+    NSString *uri = SGURIString(track.URI);
+    return SGLogName(uri, track.trackTitle ?: uri);
+}
 
 @protocol SGPlayerStateObserver <NSObject>
 // Called when the track, the context, paused, playing, loading or shuffle changed, not for position.
@@ -25,6 +31,8 @@ NSString *SGURIString(id uri);
 void SGAddPlayerStateObserver(id<SGPlayerStateObserver> observer);
 // The last state reported, nil before the player has reported one.
 SPTPlayerState *SGPlayerState(void);
+// Reports the last state to the observers again: its position moved with no word from Spotify (TrimSilence.x). Main thread.
+void SGReportPlayerStateAgain(void);
 // The SPTEsperantoPlayer the mod observes, nil until the app has added its first observer.
 id SGPlayer(void);
 // What Spotify's now playing platform is told of each state, in place of the state itself: one lens (the DJ queue's

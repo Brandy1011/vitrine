@@ -33,6 +33,12 @@ void SGPrefsChanged(void);
 // passed over, as is any SGPrefsChanged() made inside. Nothing in `write` may change a key the accessors read.
 void SGPrefsWriteUnmemoized(void (^write)(void));
 
+// A list of things that each have settings of their own (a song, an audio output), oldest first under `key`: an entry is
+// a dictionary with the thing's name in it as "id". Keeping one again makes it the newest, past `limit` the oldest goes,
+// and nil forgets it. The accessors above never read such a key.
+NSDictionary *SGKeptFor(NSString *key, NSString *identifier);
+void SGKeepFor(NSString *key, NSString *identifier, NSDictionary *entry, NSUInteger limit);
+
 // Overrides of Spotify's remote-config flags, stored under SGFlagOverridePrefix + flag key;
 // nil keeps Spotify's value. Shared/Flags reads them, the All flags page and flag rows write them.
 extern NSString *const SGFlagOverridePrefix;
@@ -44,8 +50,23 @@ void SGSetFlagOverride(NSString *key, id value);
 // switch someone already flipped is still the one they get.
 void SGMigrateKey(NSString *from, NSString *to);
 
+// The settings Spotify runs with until it restarts. Whoever writes one calls the first just before the write: `value`
+// reads the setting as it is, and its first answer since launch is what Spotify runs with. The count is how many read
+// otherwise now, so a setting put back no longer counts. A flag's override is kept by SGSetFlagOverride itself.
+// Main thread only.
+void SGRestartWillChange(NSString *setting, id (^value)(void));
+NSUInteger SGRestartCount(void);
+// Run on the main queue after each such write, set by the bar that shows the count (Settings/SGRestartBar.m).
+extern void (^SGRestartMayHaveChanged)(void);
+
 // Quits Spotify so the hooks read the switches afresh on the next launch; the writes reach cfprefsd first.
 void SGRestartSpotify(void);
+// The same, with `last` run once everything has saved: a reset, whose sweep a save after it would undo.
+void SGRestartSpotifyAfter(void (^last)(void));
+// Posted on main right before that exit, which sends no UIApplicationWillTerminateNotification, nor that Spotify leaves
+// the front. Whoever saves only at one of those saves at this too, and has it on disk when its observer returns (queue:nil);
+// what it writes to the defaults is seen to here.
+extern NSNotificationName const SGWillRestartNotification;
 
 // Whether a key of the mod's belongs to this install rather than to its user's choices: a token or session a
 // service handed this install, a counter, a timestamp, a cache, or the record of what it has already shown.

@@ -1,7 +1,7 @@
 // AirPods gestures: CMHeadphoneMotionManager's attitudes fed to SGHeadDetector while the switch is on and
 // Spotify plays, or while the page records, tries or holds the motion, and each gesture's action done to
 // Spotify's player. The same manager's motion goes to the features listening through SGHeadMotionListen
-// (Sing's spatial voice), and keeps running for them with the switch off; the detector is fed only while
+// (Karaoke's stage), and keeps running for them with the switch off; the detector is fed only while
 // the gestures want it.
 //
 // The actions are the player's own commands (Headers/SPTPlayer.h) on SGKaraokePlayer, the ones the Live
@@ -150,7 +150,7 @@ static AVAudioPlayer *cuePlayer(SGHeadCue cue) {
         for (NSUInteger i = 0; i < sounds.count; i++) {
             NSError *error = nil;
             players[i] = [[AVAudioPlayer alloc] initWithData:tones(sounds[i]) error:&error];
-            if (!players[i]) SGLog(@"head gestures: no cue player, the system sound instead: %@", error);
+            if (!players[i]) SGLog(@"head gestures: no cue player, the system sound instead: %@", SGErrorCode(error));
             [players[i] prepareToPlay];
         }
     });
@@ -236,8 +236,8 @@ static BOOL perform(SGHeadAction action) {
         case SGHeadActionRepeat:
             // Off, then the playlist or album, then the track, then off again, the way Spotify's button goes.
             if (state.options.repeatingTrack) {
-                [player setRepeatingTrack:NO];
                 [player setRepeatingContext:NO];
+                [player setRepeatingTrack:NO];
             } else if (state.options.repeatingContext) {
                 [player setRepeatingTrack:YES];
             } else {

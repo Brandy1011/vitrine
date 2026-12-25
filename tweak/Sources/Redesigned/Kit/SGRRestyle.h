@@ -25,8 +25,8 @@ void SGRSuppress(UIView *view);
 // change current opacity, interaction, accessibility or direct layer animation.
 BOOL SGRSetTemporaryAlphaGuard(UIView *view, BOOL (^guard)(void));
 
-// Filter hits only on this view. Passing nil restores normal hit testing.
-BOOL SGRFilterHitTest(UIView *view, UIView *(^filter)(UIView *hit));
+// Filter hits only on this view, `point` in its own space. Passing nil restores normal hit testing.
+BOOL SGRFilterHitTest(UIView *view, UIView *(^filter)(UIView *hit, CGPoint point));
 
 // Digits of one width in the label, kept through Spotify's own setText:, setAttributedText: and
 // setFont: by a runtime subclass of the instance, like SGRSuppress. Idempotent.
@@ -35,12 +35,13 @@ void SGRMonospacedDigits(UILabel *label);
 // `changed` after every setImage: on the image view, Spotify's included, for as long as the view lives: by a
 // runtime subclass of the instance like SGRSuppress, or, for one of Spotify's own classes (Encore's image
 // views, which no instance of can be subclassed), by an override on that class, which only ever reports the
-// instances that asked. A second call replaces the block. NO when neither took, which a log line says once:
+// instances that asked. Each `key` has a block of its own, NULL being the key of the screen the view belongs to; a second
+// call with a key replaces its block. NO when neither took, which a log line says once:
 // the caller then only sees what its own passes read.
 //
 // This is how a picture that lands after a screen has been laid out reaches it: setting an image lays no
 // ancestor out, so nothing else tells the screen it is there.
-BOOL SGRObserveImage(UIImageView *view, void (^changed)(UIImageView *view));
+BOOL SGRObserveImage(UIImageView *view, const void *key, void (^changed)(UIImageView *view));
 
 // `laidOut` after every layoutSubviews of the view, Spotify's included, for as long as the view lives, by
 // a runtime subclass of the instance like SGRSuppress, or, for one of Spotify's own Swift classes, by an
@@ -103,6 +104,7 @@ Class SGRPrivateSwiftClass(NSString *module, NSString *suffix);
 // holds when Spotify shows the view again with -setHidden:NO. Out of touches and VoiceOver, still there to be read
 // and fired.
 void SGRConceal(UIView *view);
+void SGRReveal(UIView *view);   // gives such a view back
 
 // Whether `view` is the profile avatar that opens the side drawer, in the Home, Search and Library headers. Known by
 // its identifier, which every version gives it: 9.1.88 draws it in an AdaptiveFaceContainer, 9.1.90 in an Encore
@@ -131,6 +133,29 @@ SGRShadowPlate *SGRShadowPlateIn(UIView *host, const void *key);
 // into: its own row decides for it.
 void SGRClearCellPaint(UIView *cell);
 
+// Holds what a list cell shows at `frame`, whatever height the cell has, until SGRReleaseContent fills the cell with it
+// again. Spotify's content squeezed or stretched with its cell breaks its required constraints on every layout pass
+// (Home/HomeSections.x). Returns whether the frame changed.
+BOOL SGRHoldContent(UICollectionViewCell *cell, CGRect frame);
+// Whether the content is still where it was put. The layoutSubviews hook of the feature that holds it, and no other,
+// leaves %orig out then: UIKit's pass fills the cell with its content, holding it moves it back, and inside an animation
+// each of the two starts another pass. On an iPad, opening the player beside a page with such a cell never ended.
+BOOL SGRContentHeld(UICollectionViewCell *cell);
+void SGRReleaseContent(UICollectionViewCell *cell);
+
+// Whether `view` is laid out from the right, as in Arabic.
+BOOL SGRRightToLeft(UIView *view);
+
+// Encore's row in a cell, remembered on it. By class: a loading row, and one of the older kind, has no Encore.ListRow
+// identifier.
+UIView *SGRListRowIn(UIView *cell);
+// The room above and below what that row holds, 8 as Spotify makes it and as it stays at the accessibility text sizes. A
+// row is at least 48 of content, its buttons' height, so this is what gives a row its height; Spotify measures the rest
+// of it. YES when it changed: a cell already measured is to be measured again then.
+BOOL SGRSetRowPadding(UIView *row, CGFloat padding);
+// Whether SGRSetRowPadding set this row's.
+BOOL SGRRowPadded(UIView *row);
+
 // Fires one of Spotify's own buttons the way a tap on it would: the first control under `source`, through
 // SGRFire, and through -accessibilityActivate when that control answers its touches some other way. For a
 // control the redesign conceals and draws itself (the action row's buttons, a header's creator line).
@@ -145,5 +170,7 @@ BOOL SGRFire(UIControl *control);
 // other scroll view off it: for text that stays over a page scrolling under it (Home's kept title, HomeHeader.x).
 // iOS 26 on; nothing before.
 void SGRHardTopEdge(UIScrollView *scrollView);
+// Takes the top edge effect off a scroll view that holds its own header: it blurred the header. Nothing for any other view.
+void SGRHideTopEdge(UIView *scrollView);
 
 BOOL SGRSendSearchAction(UIControl *control);

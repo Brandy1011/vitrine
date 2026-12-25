@@ -41,8 +41,10 @@
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SGLastTrack.h"
+#import "Shared/Player/SGVideoSurface.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Player.h"
+#import "Redesigned/Theme/PlayerSkin.h"
 
 // Where the clip starts dissolving into its foot, as a share of its height.
 static const CGFloat kFootFrom = 0.9;
@@ -224,7 +226,7 @@ static UIBlurEffect *blurEffect(void) {
         [center addObserver:self selector:@selector(updateMotionSoon) name:name object:nil];
     }
     [center addObserver:self selector:@selector(updateDim) name:UIAccessibilityDarkerSystemColorsStatusDidChangeNotification object:nil];
-    [center addObserver:self selector:@selector(updateDim) name:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil];
+    [center addObserver:self selector:@selector(reduceTransparencyChanged) name:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil];
     SGRObservePlayerTransition(self, ^(id owner) { [owner updateMotion]; }, ^(id owner) { [owner updateMotion]; });
     [center addObserver:self selector:@selector(updateMotion) name:SGRCoveringWindowDidChangeNotification object:nil];
     SGAddPlayerStateObserver(self);
@@ -282,6 +284,7 @@ static UIBlurEffect *blurEffect(void) {
         return;
     }
     _file = [file copy];
+    SGMotionHold(self, file);
     [_looper disableLooping];
     [_player pause];
     _aspect = poster.size.height / poster.size.width;
@@ -359,6 +362,13 @@ static UIBlurEffect *blurEffect(void) {
     }, ^(BOOL finished) { done(); });
 }
 
+// Lyrics that opened with it on have the full dim and no blur, which has to come as it goes off.
+- (void)reduceTransparencyChanged {
+    if (!_lyricsUp) return;
+    _lyricsUp = NO;
+    [self setBlurred:YES animated:NO];
+}
+
 // The lyrics' blur, and their share of the dim, which a layer's own animation carries over the same fade. The
 // filter is on the clip only while the lyrics are up, so a closed lyrics page costs no blur pass a frame.
 - (void)setBlurred:(BOOL)blurred animated:(BOOL)animated {
@@ -418,7 +428,7 @@ static UIBlurEffect *blurEffect(void) {
 - (void)updateMotion {
     BOOL front = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
     BOOL may = self.window && front && !SGRPlayerIsTransitioning() && !SGRReduceMotion() && !NSProcessInfo.processInfo.lowPowerModeEnabled
-        && !SGPlayerState().isPaused && !SGRCoveredByWindow(self);
+        && !SGPlayerState().isPaused && !SGRCoveredByWindow(self) && !SGRPlayerSkinShowing();
     if (may) [_player play];
     else [_player pause];
     // A paused player still draws the clip's first frame, so the count runs whenever it is on screen in front.
@@ -454,7 +464,8 @@ static UIImage *sg_motionPoster;
 static BOOL sg_covering;
 // The list the mask went on, so it comes off even while the player is closed and the list cannot be found,
 // and the mask, told from any other.
-static __weak CALayer *sg_maskedCovers, *sg_coverMask;
+static __weak CALayer *sg_maskedCovers;
+static __weak CALayer *sg_coverMask;
 
 // The clip from the top of the field, as wide as it is, its foot down to the bottom of the field's bleed.
 static void layOut(void) {
@@ -588,7 +599,7 @@ UIView *SGRPlayerMotionPreview(void (^arrived)(void)) {
     sg_previewFile = nil;
     sg_previewPoster = nil;
     SGLog(@"redesign player: the Player page looks up the clip of %@%@", track, shown.current ? @"" : @", the last played");
-    SGMotionClipFor(track, shown.canvasURL, shown.artist, shown.album, SGMotionTall, SGMotionPixels(),
+    SGMotionClipFor(track, shown.canvasURL, shown.artist, shown.album, SGMotionTall, SGMotionPixels(), NO,
                     ^(NSURL *file, NSString *source) {
         if (![track isEqualToString:sg_previewTrack]) return;
         // Nothing found is not kept: the page asks again the next time it shows Animated.
@@ -607,6 +618,7 @@ UIView *SGRPlayerMotionPreview(void (^arrived)(void)) {
             }
             sg_previewFile = file;
             sg_previewPoster = poster;
+            SGMotionHold(poster, file);   // the two are kept together, with no view for as long as the page is not open
             SGLog(@"redesign player: the Player page's clip from %@, %@", source, file.lastPathComponent);
             if (done) done();
         });
@@ -616,11 +628,20 @@ UIView *SGRPlayerMotionPreview(void (^arrived)(void)) {
 
 static SGMotionFollower *sg_follower;
 
-// Spotify's units that are showing its music video, held weakly: one that goes without saying so lets go.
-static NSHashTable *sg_videos;
+// Spotify's units that are showing its music video and the surfaces it draws in, both held weakly: one that goes without
+// saying so lets go.
+static NSMapTable *sg_videos;
+static char kVideoDrewKey;
 
+// A surface that has drawn counts only while it draws: Switch to audio does not tell of it (SGVideoSurface.m).
 static BOOL videoShowing(void) {
-    return sg_videos.allObjects.count > 0;
+    for (id unit in sg_videos.keyEnumerator.allObjects) {
+        id surface = [sg_videos objectForKey:unit];
+        if (SGVideoSurfaceDraws(surface)) objc_setAssociatedObject(surface, &kVideoDrewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        else if (surface && objc_getAssociatedObject(surface, &kVideoDrewKey)) continue;
+        return YES;
+    }
+    return NO;
 }
 
 // Reduce Motion asks for no looping clip, and Low Power Mode for no video decoding behind the player.
@@ -630,6 +651,21 @@ static BOOL motionAllowed(void) {
 
 static BOOL seen(UIView *view) {
     return view.window && UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+}
+
+NSNotificationName const SGRPlayerMotionDidChangeNotification = @"SGRPlayerMotionDidChange";
+
+static void tellChanged(void) {
+    [NSNotificationCenter.defaultCenter postNotificationName:SGRPlayerMotionDidChangeNotification object:nil];
+}
+
+NSURL *SGRPlayerMotionClip(UIImage **poster) {
+    if (poster) *poster = sg_motionPoster;
+    return sg_motionFile;
+}
+
+BOOL SGRPlayerVideoShowing(void) {
+    return videoShowing();
 }
 
 // The clip fades out over the cover coming back where the player is seen, and goes at once where not.
@@ -646,6 +682,7 @@ static void clear(BOOL animated) {
     setCoverShown(YES, animated);
     if (animated) [old disappear:^{ [old removeFromSuperview]; }];
     else [old removeFromSuperview];
+    if (old) tellChanged();
 }
 
 static void show(NSString *track, NSURL *file) {
@@ -658,8 +695,10 @@ static void show(NSString *track, NSURL *file) {
         sg_motion = [[SGRPlayerMotionView alloc] initWithFrame:CGRectZero];
         sg_shown = track;
         SGRPlayerMotionView *motion = sg_motion;
+        // Weak: the view keeps this block, and a view that keeps itself never lets go of its video.
+        __weak SGRPlayerMotionView *weakMotion = motion;
         motion.gaveUp = ^{
-            if (sg_motion != motion) return;
+            if (!weakMotion || sg_motion != weakMotion) return;
             SGLog(@"redesign player: animated artwork %@ drew nothing in %.0f s, given up", file.lastPathComponent, kGiveUp);
             clear(YES);
         };
@@ -674,6 +713,7 @@ static void show(NSString *track, NSURL *file) {
             if (sg_motion == motion) cover(YES);
         }];
         setCoverShown(NO, animated);
+        tellChanged();
         SGLog(@"redesign player: animated artwork %@, %.0fx%.0f", file.lastPathComponent, poster.size.width, poster.size.height);
     });
 }
@@ -682,14 +722,18 @@ void SGRPlayerMotionLyricsChanged(void) {
     [sg_motion setBlurred:SGRPlayerLyricsOpen() animated:sg_motion.window != nil];
 }
 
-static void videoSurface(id unit, BOOL attached) {
+static void videoSurface(id unit, id surface, BOOL attached) {
     dispatch_async(dispatch_get_main_queue(), ^{
         BOOL was = videoShowing();
-        if (attached) [sg_videos addObject:unit];
-        else [sg_videos removeObject:unit];
+        // Spotify uses a surface again: what it drew before says nothing of the video it has now.
+        if (attached) objc_setAssociatedObject(surface, &kVideoDrewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (attached) [sg_videos setObject:surface forKey:unit];
+        else [sg_videos removeObjectForKey:unit];
         if (videoShowing() == was) return;
         SGLog(@"redesign player: Spotify's video %@", was ? @"gone, the clip looked up again" : @"showing, the clip away");
         [sg_follower restart];
+        SGRPlayerSkinUpdate();
+        SGRPlayerLandscapeVideoChanged();
     });
 }
 
@@ -716,7 +760,7 @@ static BOOL beginTrack(NSString *track) {
 #pragma mark - the ⋯ menu's switch (Shared/Player/SpeedPitch.h)
 
 // Fluid, Animated, the Visualizer and Black share the field, so the Speed & Pitch switch and the
-// Player Background submenu move between them without a restart when the player launched on one of them.
+// Customize Player move between them without a restart when the player launched on one of them.
 // The other backgrounds are a field of another kind, chosen on the Player page (PlayerSettings.m).
 BOOL SGPlayerMenuOffersAnimatedArtwork(void) {
     // Offered from every background: the follower now launches idle whatever the background, so the menu can
@@ -747,33 +791,33 @@ void SGPlayerMenuSetAnimatedArtwork(BOOL on) {
 %hook _TtC28NowPlaying_ContentLayersImpl24HorizontalVideoViewModel
 - (void)videoSurfaceDidAttachVideo:(id)surface {
     %orig;
-    videoSurface(self, YES);
+    videoSurface(self, surface, YES);
 }
 - (void)videoSurfaceDidDetachVideo:(id)surface {
     %orig;
-    videoSurface(self, NO);
+    videoSurface(self, surface, NO);
 }
 %end
 
 %hook _TtC28NowPlaying_ContentLayersImpl31VerticalVideoCellImplementation
 - (void)videoSurfaceDidAttachVideo:(id)surface {
     %orig;
-    videoSurface(self, YES);
+    videoSurface(self, surface, YES);
 }
 - (void)videoSurfaceDidDetachVideo:(id)surface {
     %orig;
-    videoSurface(self, NO);
+    videoSurface(self, surface, NO);
 }
 %end
 
 %hook _TtC22NowPlaying_ElementsKit14VideoElementUI
 - (void)videoSurfaceDidAttachVideo:(id)surface {
     %orig;
-    videoSurface(self, YES);
+    videoSurface(self, surface, YES);
 }
 - (void)videoSurfaceDidDetachVideo:(id)surface {
     %orig;
-    videoSurface(self, NO);
+    videoSurface(self, surface, NO);
 }
 %end
 %end
@@ -782,7 +826,7 @@ void SGPlayerMenuSetAnimatedArtwork(BOOL on) {
     if (!SGRedesignedUI()) return;
     // The follower launches idle whatever the background (beginTrack wants Animated), so the ⋯ menu can
     // switch to Animated/Fluid/Visualizer/Black from Still, Colors or Photo too, without a restart.
-    sg_videos = [NSHashTable weakObjectsHashTable];
+    sg_videos = [NSMapTable weakToWeakObjectsMapTable];
     // Here rather than on the clip's view, which is gone while they hold it off: the track is walked again
     // as either changes. The power state is reported off the main thread, which must not wait for main
     // (AGENTS.md), so the observer takes it where it is posted and hops.

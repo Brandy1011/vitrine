@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the spotifyglass tweak and injects it (plus FLEX) into a decrypted Spotify IPA.
 #
-#   scripts/pipeline.sh <decrypted.ipa> [-o out.ipa] [--no-flex] [--install] [--name N] [--icon P.png] [--keep-watch] [--pixie]
+#   scripts/pipeline.sh <decrypted.ipa> [-o out.ipa] [--no-flex] [--install] [--name N] [--icon P.png] [--keep-watch] [--pixie] [--clover] [--eevee-icons] [--safari-links]
 #   (or: make build / make install)
 #
 # --keep-watch keeps Spotify's Apple Watch app, untested. Only its arm64 build is decrypted in an IPA dumped on an
@@ -10,14 +10,15 @@
 # it and the Watch app's ids to the signing App ID, and sign the Watch app with a profile of its own that covers
 # the Watch.
 #
-# Every icons/NAME.png becomes an alternate icon (icons/README.md).
+# Every icons/NAME.png becomes an alternate icon (icons/README.md). --eevee-icons adds EeveeSpotify's (docs/eevee-icons.md).
+# --safari-links adds the Safari extension that opens Spotify links in the app (docs/safari-links.md).
 #
 # --install hands the result to install.sh (sign with your certificate, push to the plugged-in iPhone).
 #
-# The IPA is yours to supply: drop a decrypted Spotify .ipa in ipa/ and the Makefile finds it.
+# The IPA is yours to supply: drop a decrypted Spotify .ipa in ipa/ and the Makefile finds it (find-ipa.sh).
 #
 # Needs: Theos in $THEOS (default ~/theos), an iPhoneOS 26+ SDK from the selected Xcode or in $THEOS/sdks,
-# gmake, ldid, dpkg-deb (brew) and cyan (uv tool install "cyan @ git+https://github.com/asdfzxcvbn/pyzule-rw").
+# gmake, ldid, xz (brew) and cyan (uv tool install "cyan @ git+https://github.com/asdfzxcvbn/pyzule-rw").
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,7 +34,7 @@ FLEX_DEB="$ROOT/vendor/com.hopeless.autoflex_0.0.1_iphoneos-arm.deb"
 BUNDLE_ID="${BUNDLE_ID:-}"
 mkdir -p "$ROOT/out"
 
-IN="" OUT="" WITH_FLEX=1 INSTALL=0 NAME="" ICON="" KEEP_WATCH="" PIXIE=0
+IN="" OUT="" WITH_FLEX=1 INSTALL=0 NAME="" ICON="" KEEP_WATCH="" PIXIE=0 CLOVER=0 EEVEE_ICONS="" SAFARI_LINKS=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) OUT="$2"; shift 2 ;;
@@ -42,6 +43,9 @@ while [ $# -gt 0 ]; do
     --no-flex) WITH_FLEX=0; shift ;;
     --install) INSTALL=1; shift ;;
     --pixie) PIXIE=1; shift ;;
+    --clover) CLOVER=1; shift ;;
+    --eevee-icons) EEVEE_ICONS="$ROOT/out/.eevee-icons"; shift ;;
+    --safari-links) SAFARI_LINKS=1; shift ;;
     --keep-watch) KEEP_WATCH=1; shift ;;
     -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     *) IN="$1"; shift ;;
@@ -53,7 +57,7 @@ done
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing $1 -> $2" >&2; exit 1; }; }
 need gmake "brew install make"
 need ldid "brew install ldid"
-need dpkg-deb "brew install dpkg"
+need lzma "brew install xz"
 need cyan "uv tool install 'cyan @ git+https://github.com/asdfzxcvbn/pyzule-rw'"
 { ls -d "$THEOS"/sdks/iPhoneOS*.sdk "$(xcode-select -p 2>/dev/null)"/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS*.sdk 2>/dev/null || true; } \
   | grep -qE 'iPhoneOS(2[6-9]|[3-9][0-9])\.' \
@@ -65,7 +69,7 @@ if [ -n "$ICON" ]; then
     || { echo "cyan has no Pillow for --icon -> uv tool install --force --with pillow 'cyan @ git+https://github.com/asdfzxcvbn/pyzule-rw'" >&2; exit 1; }
 fi
 
-APP_DIR="$(unzip -Z1 "$IN" | grep -oE '^Payload/[^/]+\.app/' | sort -u | head -1)"
+APP_DIR="$(unzip -Z1 "$IN" | grep -oE '^Payload/[^/]+\.app/' | sort -u | head -1 || true)"
 [ -n "$APP_DIR" ] || { echo "no Payload/*.app in $IN" >&2; exit 1; }
 SPOTIFY_VERSION="$(unzip -p "$IN" "${APP_DIR}Info.plist" > "$ROOT/out/.info.plist" && plutil -extract CFBundleShortVersionString raw -o - "$ROOT/out/.info.plist")"
 rm -f "$ROOT/out/.info.plist"
@@ -76,6 +80,9 @@ MOD_VERSION="$(cat "$ROOT/version.txt" 2>/dev/null || true)"
 : "${MOD_VERSION:=0.0.0}"
 OUT="${OUT:-$ROOT/out/vitrine-$MOD_VERSION.ipa}"
 echo "==> Vitrine $MOD_VERSION on Spotify $SPOTIFY_VERSION -> $OUT"
+# The IPA is patched in several steps under a hidden name, so a failed step leaves none for make quick to pick up.
+FINAL="$OUT"
+OUT="$(dirname "$FINAL")/.partial-$(basename "$FINAL")"
 if [ "$PIXIE" = 1 ]; then
   # Checked before the long build; the injected IPA keeps this executable's UUID, so the build reuses the profile.
   PIXIE_TOOLS="$ROOT/vendor/vitrine-pixie/NativeDownloads/tools"
@@ -83,9 +90,8 @@ if [ "$PIXIE" = 1 ]; then
   PIXIE_GENERIC=0
   # A Spotify build with no target profile can still get Pixie 1.5: its patches are found by code shape, and
   # only export and the profile's diagnostics need a profile. That is used only when select_target.py says no
-  # profile exists (exit 3, not a crash) and only for the Spotify versions it was run on; set
-  # PIXIE_CODE_SHAPE_VERSIONS to try another one.
-  PIXIE_CODE_SHAPE_VERSIONS="${PIXIE_CODE_SHAPE_VERSIONS:-9.2.6 9.2.8 9.2.10}"
+  # profile exists (exit 3, not a crash). Each patch checks its own shape and skips with a warning when it is not found.
+  # In this fork the code-shape build was run on Spotify 9.2.6, 9.2.8 and 9.2.10.
   PIXIE_STATUS=0
   PIXIE_REASON="$(python3 "$PIXIE_TOOLS/select_target.py" "$IN" --profile-out "$PIXIE_PROFILE" 2>&1 >/dev/null)" || PIXIE_STATUS=$?
   if [ "$PIXIE_STATUS" != 0 ]; then
@@ -94,16 +100,20 @@ if [ "$PIXIE" = 1 ]; then
       printf '%s\n' "$PIXIE_REASON" >&2
       echo "Pixie target selection failed for Spotify $SPOTIFY_VERSION" >&2; exit 1
     fi
-    case " $PIXIE_CODE_SHAPE_VERSIONS " in
-      *" $SPOTIFY_VERSION "*) ;;
-      *) printf '%s\n' "$PIXIE_REASON" | tail -1 >&2
-         echo "no Pixie target profile for Spotify $SPOTIFY_VERSION, and the code-shape build has not been run on it" \
-              "(tested: $PIXIE_CODE_SHAPE_VERSIONS)" >&2; exit 1 ;;
-    esac
     PIXIE_GENERIC=1
     echo "==> no Pixie target profile for Spotify $SPOTIFY_VERSION; Pixie will be built by code shape, without export"
   fi
 fi
+
+if [ "$CLOVER" = 1 ]; then
+  # Also before the long build: Rust may be missing, or a declaration Clover uses may have changed.
+  echo "==> building Clover"
+  CLOVER_DYLIB="$ROOT/out/Shaders.dylib"
+  "$ROOT/vendor/clover/build.sh" "$CLOVER_DYLIB"
+fi
+
+# Before the long build too, since it needs the network.
+[ -z "$EEVEE_ICONS" ] || "$ROOT/scripts/eevee-icons.sh" "$EEVEE_ICONS"
 
 # The flag table is generated rather than committed, so it always matches the IPA being built: again whenever
 # the Spotify it was read from (its first line) is not this one.
@@ -129,6 +139,11 @@ echo "    $TWEAK_DEB"
 
 FILES=("$TWEAK_DEB")
 [ "$WITH_FLEX" = 1 ] && FILES+=("$FLEX_DEB")
+[ "$PIXIE" = 0 ] || "$ROOT/scripts/check-pixie.py" "$ROOT/tweak/.theos/obj/spotifyglass.dylib"
+if [ "$CLOVER" = 1 ]; then
+  "$ROOT/scripts/check-clover.py" "$ROOT/tweak/.theos/obj/spotifyglass.dylib"
+  FILES+=("$CLOVER_DYLIB")
+fi
 
 # The Live Activity (Shared/LiveActivity) draws in a widget extension of its own.
 if xcrun --sdk iphoneos --find swiftc >/dev/null 2>&1; then
@@ -141,21 +156,33 @@ else
   echo "==> no Xcode selected: building without the Live Activity extension"
 fi
 
+if [ "$SAFARI_LINKS" = 1 ]; then
+  unzip -p "$IN" "${APP_DIR}Info.plist" > "$ROOT/out/.info.plist"
+  "$ROOT/scripts/build-safari-extension.sh" "$ROOT/out/.info.plist" "$ROOT/out/extension"
+  rm -f "$ROOT/out/.info.plist"
+  FILES+=("$ROOT/out/extension/VitrineSafariLinks.appex")
+fi
+
 # Spotify's widget reads what the app writes through App Group suites the re-signed IPA is not entitled
 # to, and Siri reads the login from a keychain group it is not entitled to either; this dylib, loaded by
 # the app and its extensions, puts them all on groups the signature does have.
 echo "==> building the App Group shim"
 GROUPS_DYLIB="$ROOT/out/SpotifyGlassAppGroups.dylib"
-xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security \
+# Without Xcode, xcrun finds no iphoneos SDK, so the newest one in Theos's folder is named.
+SHIM_CC=(xcrun --sdk iphoneos clang)
+if ! xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
+  SHIM_CC=(clang -isysroot "$(ls -d "$THEOS"/sdks/iPhoneOS*.sdk | sort -V | tail -1)")
+fi
+"${SHIM_CC[@]}" -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security \
   -install_name @rpath/SpotifyGlassAppGroups.dylib -o "$GROUPS_DYLIB" "$ROOT/extension/AppGroups/AppGroups.m"
 FILES+=("$GROUPS_DYLIB")
 
 # A key in plist/ replaces Spotify's own of that name, so the Bonjour services Connect discovery
 # (Shared/Connect) browses go in after the ones Spotify lists, and Spotify's own local network wording
-# is kept where it has one.
+# is kept where it has one. The Safari extension opens the app through a scheme of its own, added the same way.
 OVERLAY="$ROOT/out/.overlay.plist"
 unzip -p "$IN" "${APP_DIR}Info.plist" > "$ROOT/out/.info.plist"
-python3 - "$ROOT/plist/liquid-glass.plist" "$ROOT/out/.info.plist" "$OVERLAY" <<'PY'
+python3 - "$ROOT/plist/liquid-glass.plist" "$ROOT/out/.info.plist" "$OVERLAY" "$SAFARI_LINKS" <<'PY'
 import plistlib, sys
 with open(sys.argv[1], 'rb') as f: overlay = plistlib.load(f)
 with open(sys.argv[2], 'rb') as f: app = plistlib.load(f)
@@ -172,6 +199,8 @@ for _d in ('mobilecdn.kugou.com', 'search.kuwo.cn'):
     domains[_d] = {'NSExceptionAllowsInsecureHTTPLoads': True, 'NSIncludesSubdomains': False}
 ats['NSExceptionDomains'] = domains
 overlay['NSAppTransportSecurity'] = ats
+if sys.argv[4] == '1':
+    overlay['CFBundleURLTypes'] = app.get('CFBundleURLTypes', []) + [{'CFBundleURLName': 'vitrine', 'CFBundleURLSchemes': ['vitrine']}]
 with open(sys.argv[3], 'wb') as f: plistlib.dump(overlay, f)
 PY
 rm -f "$ROOT/out/.info.plist"
@@ -225,7 +254,7 @@ rm -rf "$PATCH"
 if ls "$ROOT"/icons/*.png >/dev/null 2>&1; then
   PATCH="$(mktemp -d)"
   unzip -q "$OUT" "${APP_DIR}Info.plist" -d "$PATCH"
-  "$ROOT/scripts/add-icons.sh" "$PATCH/$APP_DIR"
+  "$ROOT/scripts/add-icons.sh" "$PATCH/$APP_DIR" ${EEVEE_ICONS:+"$EEVEE_ICONS"}
   OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
   (cd "$PATCH" && zip -q -r "$OUT_ABS" "$APP_DIR")
   rm -rf "$PATCH"
@@ -268,6 +297,8 @@ if [ "$PIXIE" = 1 ]; then
   mv -f "$PIXIE_OUT" "$OUT"
   rm -f "$PIXIE_PROFILE"
 fi
+mv -f "$OUT" "$FINAL"
+OUT="$FINAL"
 echo "==> done: $OUT"
 [ "$INSTALL" = 1 ] && exec "$ROOT/scripts/install.sh" "$OUT"
 exit 0

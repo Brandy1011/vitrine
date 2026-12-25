@@ -24,8 +24,8 @@ static NSString *folded(NSString *text) {
         stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
 }
 
-// A file's title tag and length, read once per file and kept by name and modification date. Lossless.x
-// looks things up on one serial queue, which is all that touches the cache.
+// A file's title tag, length and whether the engine can play it, read once per file and kept by name and modification
+// date. Lossless.x looks things up on one serial queue, which is all that touches the cache.
 static NSDictionary *tags(NSString *path) {
     static NSMutableDictionary<NSString *, NSDictionary *> *cache;
     if (!cache) cache = [NSMutableDictionary dictionary];
@@ -42,6 +42,12 @@ static NSDictionary *tags(NSString *path) {
             if (read[@kAFInfoDictionary_Title]) found[@"title"] = read[@kAFInfoDictionary_Title];
             if (read[@kAFInfoDictionary_ApproximateDurationInSeconds]) found[@"duration"] = @([read[@kAFInfoDictionary_ApproximateDurationInSeconds] doubleValue]);
         }
+        AudioStreamBasicDescription format = {0};
+        size = sizeof format;
+        AudioFileGetProperty(file, kAudioFilePropertyDataFormat, &size, &format);
+        // What SGLosslessEngine.m opens; an .m4a can hold AAC as well.
+        BOOL lossless = format.mFormatID == kAudioFormatFLAC || format.mFormatID == kAudioFormatAppleLossless;
+        found[@"plays"] = @(lossless && format.mChannelsPerFrame == 2);
         AudioFileClose(file);
     }
     cache[key] = found;
@@ -54,7 +60,7 @@ static NSString *find(NSString *uri, NSString *title, double duration) {
     NSString *known = index[uri];
     if (known) {
         NSString *path = [directory stringByAppendingPathComponent:known];
-        if ([NSFileManager.defaultManager fileExistsAtPath:path]) return path;
+        if ([tags(path)[@"plays"] boolValue]) return path;
     }
     if (!title.length) return nil;
     NSString *wanted = folded(title);
@@ -63,6 +69,7 @@ static NSString *find(NSString *uri, NSString *title, double duration) {
         if (![@[@"flac", @"m4a", @"caf"] containsObject:extension]) continue;
         NSString *path = [directory stringByAppendingPathComponent:name];
         NSDictionary *tag = tags(path);
+        if (![tag[@"plays"] boolValue]) continue;
         NSString *fileTitle = tag[@"title"];
         NSString *stem = folded(name.stringByDeletingPathExtension);
         // The file name is the Spotify title we saved it under (plus a " 2" style suffix

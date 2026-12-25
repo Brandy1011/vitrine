@@ -11,11 +11,12 @@ UIViewController *SGRHomeSettingsPage(void) {
     NSArray<NSString *> *shelves = SGRHomeShelvesSeen();
     NSArray<NSString *> *sources = [@[kFirstShelf] arrayByAddingObjectsFromArray:shelves];
     SGModRow *from = SGMenuRow(@"Cards from", sources, ^NSString *{ return SGRHomeTopPicksFrom() ?: kFirstShelf; }, ^(NSInteger index) {
+        SGRestartWillChange(SGRKeyHomeTopPicksFrom, ^id { return SGRHomeTopPicksFrom(); });
         if (index == 0) [NSUserDefaults.standardUserDefaults removeObjectForKey:SGRKeyHomeTopPicksFrom];
         else [NSUserDefaults.standardUserDefaults setObject:sources[(NSUInteger)index] forKey:SGRKeyHomeTopPicksFrom];
         SGPrefsChanged();
     });
-    SGModRow *look = SGSwitchRow(@"Home look", @"Top picks, the tinted shortcut pills and the title's glass pill; off, Home as the redesign had it", SGRKeyHomeLook);
+    SGModRow *look = SGFormerly(SGSwitchRow(@"Styled Home", @"Top picks, tinted shortcuts and a glass title", SGRKeyHomeLook), @"Home look");
     SGModRow *topPicks = SGRHomeTopPicksRow();
     topPicks.waitsOn = SGRKeyHomeLook;
     from.waitsOn = SGRKeyHomeTopPicks;
@@ -23,6 +24,8 @@ UIViewController *SGRHomeSettingsPage(void) {
     colour.waitsOn = SGRKeyHomeTopPicks;
     SGModRow *heading = SGOptionRow(@"Show Top picks heading", @"The shelf's own heading over its cards", SGRKeyHomeTopPicksHeading);
     heading.waitsOn = SGRKeyHomeTopPicks;
+    SGModRow *glass = SGOptionRow(@"Glass shortcut tiles", @"The tiles are clear Liquid Glass, without their cover's color", SGRKeyHomeGlassTiles);
+    glass.waitsOn = SGRKeyHomeLook;
     // The wash lives with the Home look (HomeHeader.x).
     SGModRow *playing = SGOptionRow(@"Playing song's color", @"Home takes the color of the song in the player", SGRKeyHomePlayingColour);
     playing.waitsOn = SGRKeyHomeLook;
@@ -31,16 +34,18 @@ UIViewController *SGRHomeSettingsPage(void) {
     for (NSString *identity in shelves) [rows addObject:SGShownRow(identity, nil, SGRHomeShelfHideKey(identity))];
     if (!rows.count) [rows addObject:SGStatRow(@"None seen yet", ^NSString *{ return @""; })];
 
+    NSMutableArray<SGModRow *> *onHome = [NSMutableArray arrayWithObjects:playing, SGShownRow(@"Shortcuts", nil, SGRKeyHomeHideShortcuts), nil];
+    // The title keeps its place with iOS 26's own edge effect (keepTitle, HomeHeader.x).
+    if (SGRedesignAvailable()) [onHome addObject:SGOptionRow(@"Title stays on scroll", @"The title, the avatar and the pill stay at the top as Home scrolls under them", SGRKeyHomeKeepTitle)];
+    [onHome addObjectsFromArray:@[
+        SGOptionRow(@"Song suggestions", @"Spotify's carousel of songs to try, when Home offers one", SGRKeyHomeSongSuggestions),
+        SGOptionRow(@"Video and playlist previews", @"The cards that play as Home scrolls", SGRKeyHomePreviews),
+    ]];
+
     return [[SGModPage alloc] initWithTitle:@"Home" intro:SGRestartNote sections:@[
-        SGNotedSection(nil, @[look, topPicks, from, colour, heading],
+        SGNotedSection(nil, @[look, glass, topPicks, from, colour, heading],
                        @"A shelf Home does not show today leaves Top picks off until it is back."),
-        SGSection(@"On Home", @[
-            playing,
-            SGShownRow(@"Shortcuts", nil, SGRKeyHomeHideShortcuts),
-            SGOptionRow(@"Title stays on scroll", @"The title, the avatar and the pill stay at the top as Home scrolls under them", SGRKeyHomeKeepTitle),
-            SGOptionRow(@"Song suggestions", @"Spotify's carousel of songs to try, when Home offers one", SGRKeyHomeSongSuggestions),
-            SGOptionRow(@"Video and playlist previews", @"The cards that play as Home scrolls", SGRKeyHomePreviews),
-        ]),
+        SGSection(@"On Home", onHome),
         SGNotedSection(@"Shelves", rows, @"The shelves Home has shown in the last 30 days. A shelf is known by its heading, so one "
                                          @"Spotify names differently in another language is listed again."),
     ] footer:nil];

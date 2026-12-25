@@ -488,6 +488,8 @@ static const CGFloat kEdgeClear = 0.004;
     UIImageView *_quiet, *_loud;
     CGFloat _value, _startValue, _startX, _trackMin, _trackMax;
     BOOL _held, _dirtyDuringHold;
+    UIColor *_ink;   // a player style's (Theme/), with the knob; nil in the Standard player
+    UIView *_knob;
     BOOL _atEdge;   // the drag is at 0 or 1 and has played its feedback there
     CFTimeInterval _lastPush;
     NSUInteger _refreshGeneration;
@@ -533,7 +535,7 @@ static const CGFloat kEdgeClear = 0.004;
                                                name:UIApplicationWillResignActiveNotification object:nil];
 
     self.isAccessibilityElement = YES;
-    self.accessibilityLabel = @"Volume";
+    self.accessibilityLabel = SGL(@"Volume");
     self.accessibilityTraits = UIAccessibilityTraitAdjustable;
     return self;
 }
@@ -582,7 +584,8 @@ static const CGFloat kEdgeClear = 0.004;
     SGRConnectVolumeController *controller = [SGRConnectVolumeController shared];
     CGFloat current;
     if ([controller activeEntity]) {
-        if ([controller readVolume:&current]) [self refreshTo:current];
+        // Empty until the device has said: the level of the one before it would be sent to this one by the next drag.
+        [self refreshTo:[controller readVolume:&current] ? current : 0];
         return;
     }
     [self refreshTo:AVAudioSession.sharedInstance.outputVolume];
@@ -648,6 +651,11 @@ static const CGFloat kEdgeClear = 0.004;
     return stack ? MAX(0, stack.bounds.size.width - CGRectGetMaxX(self.frame)) : 0;
 }
 
+// Right to left the quiet end is at the right, as on the system's sliders: glyphs, fill, knob and drag.
+- (BOOL)mirrored {
+    return self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+}
+
 - (void)syncTrack {
     CGFloat height = _held ? kTrackHeld : kTrackRest;
     CGFloat left = _held ? MIN(kStretch, [self roomLeft]) : 0, right = _held ? MIN(kStretch, [self roomRight]) : 0;
@@ -658,19 +666,23 @@ static const CGFloat kEdgeClear = 0.004;
     [self syncFill];
 }
 
-// The fill is a plain rectangle the pill's clipping rounds, so its right edge stays straight, as in Music.
+// The fill is a plain rectangle the pill's clipping rounds, so its inner edge stays straight, as in Music.
 - (void)syncFill {
     CGSize size = _track.bounds.size;
-    _fill.frame = CGRectMake(0, 0, size.width * _value, size.height);
+    CGFloat filled = size.width * _value;
+    BOOL mirrored = [self mirrored];
+    _fill.frame = CGRectMake(mirrored ? size.width - filled : 0, 0, filled, size.height);
+    _knob.center = CGPointMake(CGRectGetMinX(_track.frame) + (mirrored ? size.width - filled : filled), CGRectGetMidY(_track.frame));
 }
 
 - (void)syncStyle {
-    _fill.backgroundColor = [UIColor colorWithWhite:1 alpha:_held ? kFillHeld : kFillRest];
+    _fill.backgroundColor = _ink ?: [UIColor colorWithWhite:1 alpha:_held ? kFillHeld : kFillRest];
     CGFloat scale = _held ? kGlyphHeldScale : 1;
     CGFloat left = _held ? MIN(kGlyphShift, [self roomLeft]) : 0, right = _held ? MIN(kGlyphShift, [self roomRight]) : 0;
     CGAffineTransform grown = CGAffineTransformMakeScale(scale, scale);
-    _quiet.transform = CGAffineTransformConcat(grown, CGAffineTransformMakeTranslation(-left, 0));
-    _loud.transform = CGAffineTransformConcat(grown, CGAffineTransformMakeTranslation(right, 0));
+    BOOL mirrored = [self mirrored];
+    _quiet.transform = CGAffineTransformConcat(grown, CGAffineTransformMakeTranslation(mirrored ? right : -left, 0));
+    _loud.transform = CGAffineTransformConcat(grown, CGAffineTransformMakeTranslation(mirrored ? -left : right, 0));
     _quiet.alpha = _loud.alpha = _held ? 1 : kGlyphRest;
 }
 
@@ -688,6 +700,17 @@ static const CGFloat kEdgeClear = 0.004;
     _loud.center = CGPointMake(loudMin + glyphWidth / 2, middle);
     _trackMin = glyphWidth + kGlyphGap;
     _trackMax = loudMin - kGlyphGap;
+    if (_ink) {
+        _trackMin = 0;
+        _trackMax = bounds.size.width;
+    }
+    if ([self mirrored]) {
+        CGFloat width = bounds.size.width, trackMin = _trackMin;
+        _quiet.center = CGPointMake(width - _quiet.center.x, middle);
+        _loud.center = CGPointMake(width - _loud.center.x, middle);
+        _trackMin = width - _trackMax;
+        _trackMax = width - trackMin;
+    }
     [self syncTrack];
     [self syncStyle];
 }
@@ -758,7 +781,7 @@ static const CGFloat kEdgeClear = 0.004;
     }
     void (^apply)(void) = ^{ [self syncTrack]; [self syncStyle]; };
     UIViewAnimationOptions options = UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction;
-    if (held) {
+    if (held && !SGRReduceMotion()) {
         [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0 options:options
                          animations:apply completion:nil];
     } else {
@@ -779,7 +802,8 @@ static const CGFloat kEdgeClear = 0.004;
 - (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     if (!_held) return NO;
     CGFloat span = MAX(1, _trackMax - _trackMin);
-    [self setValue:_startValue + ([touch locationInView:self].x - _startX) / span fromUser:YES];
+    CGFloat moved = [touch locationInView:self].x - _startX;
+    [self setValue:_startValue + ([self mirrored] ? -moved : moved) / span fromUser:YES];
     // The scrubber's feedback at either end, once, and again only after the finger has moved clear of it, so a
     // finger resting on the end does not buzz with every tremor.
     if (_value <= 0 || _value >= 1) {
@@ -798,7 +822,33 @@ static const CGFloat kEdgeClear = 0.004;
 - (void)accessibilityIncrement { [self setValue:_value + 0.0625 fromUser:YES]; }
 - (void)accessibilityDecrement { [self setValue:_value - 0.0625 fromUser:YES]; }
 
+- (void)setInk:(UIColor *)ink empty:(UIColor *)empty {
+    _ink = ink;
+    _track.backgroundColor = empty;
+    [_quiet removeFromSuperview];
+    [_loud removeFromSuperview];
+    _knob = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 27, 27)];
+    _knob.backgroundColor = UIColor.whiteColor;
+    _knob.userInteractionEnabled = NO;
+    _knob.layer.cornerRadius = 13.5;
+    _knob.layer.shadowOpacity = 0.4;
+    _knob.layer.shadowRadius = 2;
+    _knob.layer.shadowOffset = CGSizeMake(0, 1);
+    _knob.layer.shadowPath = [UIBezierPath bezierPathWithOvalInRect:_knob.bounds].CGPath;
+    [self addSubview:_knob];
+}
+
 @end
+
+UIControl *SGRPlayerVolumeRowInked(UIColor *ink, UIColor *empty) {
+    SGRVolumeRow *row = [SGRVolumeRow new];
+    [row setInk:ink empty:empty];
+    return row;
+}
+
+UIControl *SGRPlayerMakeVolumeRow(void) {
+    return [[SGRVolumeRow alloc] initWithFrame:CGRectZero];
+}
 
 void SGRPlayerConnectVolumeInit(void) {
     // Defer AVAudioSession/KVO setup off dyld %ctor until the main run loop starts.
@@ -859,7 +909,8 @@ static void settle(UIView *stack, UIView *row, BOOL moved, CGRect frame) {
     if (passes >= kSettlePasses) return;
     objc_setAssociatedObject(stack, &kSettleKey, @(passes + 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (passes > 0) SGLog(@"redesign player: volume row placed again at %.0f (pass %lu)", frame.origin.y, (unsigned long)passes + 1);
-    __weak UIView *weakStack = stack, *weakRow = row;
+    __weak UIView *weakStack = stack;
+    __weak UIView *weakRow = row;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIView *settledStack = weakStack, *settledRow = weakRow;
         if (!settledStack.window || !settledRow.window) return;
@@ -877,11 +928,6 @@ BOOL SGRPlayerPlaceVolume(UIView *stack, UIView *controls, UIView *row, CGFloat 
     if (!volume) {
         volume = [SGRVolumeRow new];
         objc_setAssociatedObject(stack, &kVolumeKey, volume, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        SGRObserveLayout(stack, ^(UIView *laidOut) {
-            SGRVolumeRow *placed = objc_getAssociatedObject(laidOut, &kVolumeKey);
-            UIView *footer = placed.footer;
-            if (footer.superview == laidOut) SGRPlayerLowerRow(footer);
-        });
     }
     if (volume.superview != stack) [stack addSubview:volume];
     volume.footer = row;

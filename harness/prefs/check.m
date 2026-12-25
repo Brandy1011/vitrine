@@ -1,7 +1,9 @@
 // Host check for Core/SGPrefs.m's memo: a write applies to the next read, through the accessors or straight
-// to NSUserDefaults, from this thread or another, and an unset key reads as its fallback.
+// to NSUserDefaults, from this thread or another, and an unset key reads as its fallback. And for what a settings file
+// made by hand can hold: a value of the wrong type is refused at import, and counts as unset where it is stored.
 #import <Foundation/Foundation.h>
 #import "Core/SGPrefs.h"
+#import "App/About/ImportShape.h"
 
 #define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); exit(1); } } while (0)
 
@@ -89,6 +91,65 @@ int main(void) {
         CHECK(SGArray(text) == nil);
         SGPrefsChanged();
         CHECK([SGArray(text) isEqualToArray:@[@"b"]]);
+
+        // The restart count: settings that read otherwise than they did before their first write, one put back no longer.
+        CHECK(SGRestartCount() == 0);
+        [store removeObjectForKey:text];
+        id (^now)(void) = ^id { return SGString(text); };
+        void (^pick)(NSString *) = ^(NSString *name) {
+            SGRestartWillChange(text, now);
+            [store setObject:name forKey:text];
+        };
+        SGRestartWillChange(text, now);
+        CHECK(SGRestartCount() == 0);   // nothing written yet
+        pick(@"Serif");
+        CHECK(SGRestartCount() == 1);
+        pick(@"Mono");                  // a second change of one setting is still one
+        CHECK(SGRestartCount() == 1);
+        // A flag's override, whichever page writes it, and unset is a value of its own.
+        SGSetFlagOverride(@"test.flag", @YES);
+        CHECK(SGRestartCount() == 2);
+        SGSetFlagOverride(@"test.flag", @NO);
+        CHECK(SGRestartCount() == 2);
+        SGSetFlagOverride(@"test.flag", nil);
+        CHECK(SGRestartCount() == 1);
+        SGRestartWillChange(text, now);
+        [store removeObjectForKey:text];
+        CHECK(SGRestartCount() == 0);
+
+        // A list or a dictionary where a switch or a choice belongs is unset, and a write replaces it.
+        for (id wrong in @[@[@1], @{@"a": @1}]) {
+            for (NSString *key in @[flag, choice, SGKeyStock]) [store setObject:wrong forKey:key];
+            CHECK(SGEnabled(flag) && !SGHidden(flag) && SGInt(choice, 7) == 7);
+            SGSetEnabled(flag, YES);
+            SGSetInt(choice, 3);
+            CHECK(SGHidden(flag) && SGInt(choice, 7) == 3);
+            [store setObject:wrong forKey:[SGFlagOverridePrefix stringByAppendingString:@"test.flag"]];
+            CHECK(!SGFlagOverride(@"test.flag"));
+        }
+        for (NSString *key in @[SGKeyStock, [SGFlagOverridePrefix stringByAppendingString:@"test.flag"]]) [store removeObjectForKey:key];
+
+        CHECK(SGImportFits(flag, @YES, nil) && SGImportFits(flag, @"on", nil));
+        CHECK(!SGImportFits(flag, @[@1], nil) && !SGImportFits(flag, @{}, nil));
+        CHECK(!SGImportFits(flag, @"on", @YES) && SGImportFits(flag, @NO, @YES));
+        // A wrong value stored before does not keep a right one out.
+        CHECK(SGImportFits(flag, @NO, @[@1]));
+        CHECK(SGImportFits(@"spotifyglass.flag.a.b", @"name", @YES) && !SGImportFits(@"spotifyglass.flag.a.b", @[], nil));
+        NSString *tabs = @"spotifyglass.navbar.layout", *outputs = @"spotifyglass.audioOutputs", *rows = @"spotifyglass.redesign.player.menuRows.track";
+        CHECK(SGImportFits(tabs, (@[@{@"id": @"a", @"title": @"A", @"hidden": @YES}]), nil) && SGImportFits(tabs, @[], nil));
+        CHECK(!SGImportFits(tabs, @[@"a"], nil) && !SGImportFits(tabs, @[@{@"title": @1}], nil) && !SGImportFits(tabs, @1, nil));
+        CHECK(SGImportFits(outputs, (@{@"uid": @{@"name": @"N", @"path": @"", @"nodes": @""}}), nil));
+        CHECK(!SGImportFits(outputs, @{@"uid": @"N"}, nil) && !SGImportFits(outputs, @{@"uid": @{@"path": @[]}}, nil));
+        CHECK(SGImportFits(rows, (@[@[@{@"title": @"A", @"enabled": @YES}]]), nil) && !SGImportFits(rows, @[@"A"], nil));
+        CHECK(SGImportFits([rows stringByAppendingString:@".quick"], @[@"share"], nil));
+        CHECK(SGImportFits(@"spotifyglass.redesign.player.menuRows.pages", @[@"track"], nil));
+
+        // A name joined to a folder stays in it.
+        NSString *edits = @"spotifyglass.localFiles.edits", *links = @"spotifyglass.localFiles.lrcLinks", *fonts = @"spotifyglass.font.files";
+        for (NSString *name in @[@"a.jpg", @"..a", @".a", @"a..b"])
+            CHECK(SGImportFits(edits, @{@"u": @{@"cover": name}}, nil) && SGImportFits(links, @{@"u": name}, nil) && SGImportFits(fonts, @[name], nil));
+        for (id name in @[@"../../x", @"..", @".", @"/", @"/a", @"a/", @"a/b", @"", @"..\0a", @1])
+            CHECK(!SGImportFits(edits, @{@"u": @{@"cover": name}}, nil) && !SGImportFits(links, @{@"u": name}, nil) && !SGImportFits(fonts, @[name], nil));
 
         for (NSString *key in @[flag, choice, counter, text]) [store removeObjectForKey:key];
         puts("prefs: ok");
