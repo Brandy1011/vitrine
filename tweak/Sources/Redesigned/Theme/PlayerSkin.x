@@ -35,15 +35,14 @@ static UIView *spotifyControl(UIView *list, NSString *identifier) {
 static BOOL fits(UIView *list) {
     NSString *playing = SGURIString(SGPlayerState().track.URI);
     CGSize size = list.bounds.size;
-    // A narrow window on an iPad is upright too, and has none of an iPhone's proportions.
-    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone
+    return SGRPlayerStylesFitDevice()
         && ([playing hasPrefix:@"spotify:track:"] || [playing hasPrefix:@"spotify:local:"])
         && size.width > 0 && size.width < kWidest && size.width < size.height
         && spotifyControl(list, @"QueueButtonNowPlaying");   // the AI DJ's player has none
 }
 
 static BOOL wanted(UIView *list) {
-    return !SGRPlayerLyricsOpen() && !SGRPlayerVideoShowing() && fits(list);
+    return !SGRPlayerStageOpen() && !SGRPlayerVideoShowing() && fits(list);
 }
 
 // The player's list, over the background plane its field is in.
@@ -119,6 +118,9 @@ static SGRSkinView *make(void) {
         case SGRPlayerStyleRecord: return [SGRSkinRecord new];
         case SGRPlayerStyleHandheld: return [SGRSkinHandheld new];
         case SGRPlayerStyleWater: return [SGRSkinWater new];
+        case SGRPlayerStyleAmp: return [SGRSkinAmp new];
+        case SGRPlayerStyleMedia9: return [SGRSkinMedia9 new];
+        case SGRPlayerStyleMedia11: return [SGRSkinMedia11 new];
         case SGRPlayerStyleStandard: break;
     }
     return nil;
@@ -161,6 +163,9 @@ static void place(UIScrollView *list) {
     sg_skin = skin;
     CGRect frame = {{0, -list.adjustedContentInset.top}, list.bounds.size};
     if (!CGRectEqualToRect(skin.frame, frame)) skin.frame = frame;
+    // In a language read from right to left the list is a mirror, and turns only its own cells back.
+    BOOL mirror = [list convertPoint:CGPointMake(1, 0) toView:nil].x < [list convertPoint:CGPointZero toView:nil].x;
+    if (mirror != (skin.transform.a < 0)) skin.transform = CGAffineTransformMakeScale(mirror ? -1 : 1, 1);
     if (skin.superview != list) [list addSubview:skin];
     else if (list.subviews.lastObject != skin) [list bringSubviewToFront:skin];
     SGGestureAttach(skin);   // the double tap is on the cover, which is under a style
@@ -221,8 +226,7 @@ static void install(void) {
 }
 
 static void readStyle(void) {
-    NSInteger style = SGInt(SGRKeyPlayerStyle, SGRPlayerStyleStandard);
-    sg_style = style > SGRPlayerStyleStandard && style <= SGRPlayerStyleWater ? style : SGRPlayerStyleStandard;
+    sg_style = SGRPlayerStylePicked();
     if (sg_style != SGRPlayerStyleStandard) install();
 }
 

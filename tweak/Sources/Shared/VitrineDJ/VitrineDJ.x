@@ -24,6 +24,7 @@
 #import "Shared/Player/EpisodeStep.h"
 #import "Shared/Player/PlayerEvents.h"
 #import "Shared/Player/PlayerState.h"
+#import "Shared/Player/PlayerVoice.h"
 #import "Shared/Player/SGAlbumPlaces.h"
 #import "Shared/Player/SleepTimer.h"
 #import "Shared/Player/SpeedPitch.h"
@@ -521,7 +522,7 @@ static void lookUp(NSArray<NSString *> *songs, NSString *leftOut, BOOL asked, BO
                 if (field.number != kTrackArtist) continue;
                 NSArray<SGPBField *> *artist = SGPBParse(field.payload);
                 if (name.length && [SGLyricsFoldedText(SGPBText(SGPBFirst(artist, kArtistName))) isEqualToString:name]) unwanted = YES;
-                NSString *address = SGDJArtistURI(SGPBFirst(artist, kArtistID).payload);
+                NSString *address = SGMetadataURI(@"artist", SGPBFirst(artist, kArtistID).payload);
                 if ((main || featured) && [blocked containsObject:address ?: @""]) [skipped addObject:uri];
                 if (main) artists[uri] = address;
                 main = NO;
@@ -582,7 +583,7 @@ static void readArtists(SGDJSource *source, void (^done)(void)) {
         NSMutableArray<NSString *> *artists = [NSMutableArray array];
         SGMetadataEach(data, ^(NSString *uri, uint64_t kind, NSArray<SGPBField *> *track) {
             NSArray<SGPBField *> *artist = SGPBParse(SGPBFirst(track, kTrackArtist).payload);
-            NSString *address = SGDJArtistURI(SGPBFirst(artist, kArtistID).payload);
+            NSString *address = SGMetadataURI(@"artist", SGPBFirst(artist, kArtistID).payload);
             names[uri] = SGDJSpokenTitle(SGPBText(SGPBFirst(track, kTrackName)));
             by[uri] = SGPBText(SGPBFirst(artist, kArtistName));
             if (!address) return;
@@ -1947,7 +1948,7 @@ static void saved(SGDJSave *save) {
         void (^learn)(NSDictionary<NSString *, NSArray<SGPBField *> *> *, NSDictionary<NSString *, NSString *> *) = ^(NSDictionary<NSString *, NSArray<SGPBField *> *> *artists, NSDictionary<NSString *, NSString *> *titles) {
             if (over) return;
             over = YES;
-            for (NSString *song in save.songs) learnt(song, artist ?: SGDJArtistURI(SGPBFirst(artists[song], kArtistID).payload), name ?: SGPBText(SGPBFirst(artists[song], kArtistName)), titles[song]);
+            for (NSString *song in save.songs) learnt(song, artist ?: SGMetadataURI(@"artist", SGPBFirst(artists[song], kArtistID).payload), name ?: SGPBText(SGPBFirst(artists[song], kArtistName)), titles[song]);
             nextSave();
         };
         // The request ends after 15 s, but it starts only once Spotify itself has asked its server for something, and without a connection it does not.
@@ -2045,6 +2046,16 @@ static SGDJNow *nowOf(SPTPlayerState *state) {
     return now;
 }
 
+// The player shows the DJ in the song's place until the song is heard.
+static void showVoice(void) {
+    BOOL speaks = sShow.speaks;
+    if (speaks != SGPlayerVoice()) {
+        SGPlayerSetVoice(speaks);
+        SGRetellPlayerState();
+    }
+    SGPlayerVoiceFollow();
+}
+
 @implementation SGVitrineDJ {
     NSTimer *_looks;
     NSString *_chosen;      // the song of the DJ's that plays, nil for one that the listener queued or asked for by name
@@ -2083,7 +2094,7 @@ static SGDJNow *nowOf(SPTPlayerState *state) {
 }
 - (void)playerStateDidChange:(SPTPlayerState *)state {
     if (!state.track) { [sShow now:nowOf(state) left:0]; return; }   // between two songs, or nothing plays
-    dispatch_async(dispatch_get_main_queue(), ^{ SGVitrineDJReasonChanged(); });   // once the show knows of it
+    dispatch_async(dispatch_get_main_queue(), ^{ SGVitrineDJReasonChanged(); showVoice(); });   // once the show knows of it
     SPTPlayerState *before = sPlaying, *on = sOn;   // the same one, when the DJ played
     // Read once, and before the new song's: at another speed than 1x the mod counts the position itself, and starts over for each other song that is read (SpeedPitch.x).
     double position = on.position, heard = [sShow heard:position];
@@ -2220,6 +2231,7 @@ static SGDJNow *nowOf(SPTPlayerState *state) {
 - (NSString *)speech { return SGLanguageInUse(); }
 - (double)speed { return SGPlayerSpeed(); }
 - (double)position { return SGPlayerState().position; }
+- (BOOL)elsewhere { return SGPlaysElsewhere(); }
 - (double)said { return SGPlayerSaid(); }
 // Introduces the set with what is known to be true of it.
 - (void)record:(SGDJSet *)set done:(dispatch_block_t)done {
@@ -2238,9 +2250,14 @@ static SGDJNow *nowOf(SPTPlayerState *state) {
     SGPlayerSpeak(clip.samples, clip.rate, alone);
     [_looks invalidate];
     _looks = nil;
+    // One word can follow another at once: the player is told of what is said in the end.
+    dispatch_async(dispatch_get_main_queue(), ^{ showVoice(); });
     if (!clip) return;
     // timer: exact (the listener hears the time between the last word and the song; it ends with the introduction)
-    _looks = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) { [sShow position:nowOf(SGPlayerState())]; }];
+    _looks = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
+        [sShow position:nowOf(SGPlayerState())];
+        showVoice();
+    }];
     [NSRunLoop.mainRunLoop addTimer:_looks forMode:NSRunLoopCommonModes];
 }
 - (void)seek:(double)to { [(id<SPTPlayer>)SGPlayer() seekTo:to]; }

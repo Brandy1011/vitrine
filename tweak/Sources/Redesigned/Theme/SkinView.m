@@ -1,6 +1,7 @@
 #import <objc/runtime.h>
 #import "SkinView.h"
 #import "Core/SGCore.h"
+#import "Settings/SGPageStyle.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/ContextMenu/ContextMenu.h"
 #import "Redesigned/Player/Player.h"
@@ -9,6 +10,7 @@
 #import "Shared/Navigation/TabItems.h"
 #import "Shared/Player/PlayerEvents.h"
 #import "Shared/Player/PlayerState.h"
+#import "Shared/Player/PlayerVoice.h"
 
 // The player reports a tap's play or pause a moment after it, and may report the old state once more before.
 static const CFTimeInterval kTapTrust = 1;
@@ -25,11 +27,12 @@ static const CFTimeInterval kTapTrust = 1;
     NSInteger _line;
     NSArray<UILabel *> *_placedLines;
     UIFont *_lineFont;
+    SGRDeviceName *_deviceName;
     BOOL _moves;
 }
 
-static UILabel *label(UIView *host) {
-    UILabel *made = [UILabel new];
+static UILabel *label(SGRSkinView *host) {
+    UILabel *made = [[host.class labelClass] new];
     [host addSubview:made];
     return made;
 }
@@ -112,6 +115,7 @@ static UILabel *label(UIView *host) {
     [_lineClock invalidate];
 }
 
++ (Class)labelClass { return UILabel.class; }
 - (void)build {}
 - (void)place {}
 - (void)showCover:(BOOL)animated {}
@@ -145,6 +149,17 @@ static UILabel *label(UIView *host) {
     label.textAlignment = w < 0 ? NSTextAlignmentRight : NSTextAlignmentLeft;
     CGFloat height = ceil(font.lineHeight) / self.unit;
     label.frame = [self x:w < 0 ? x + w : x y:y - height / 2 w:fabs(w) h:height];
+}
+
+- (BOOL)nameDevice:(UIFont *)font color:(UIColor *)color x:(CGFloat)x top:(CGFloat)top w:(CGFloat)w {
+    if (!_deviceName) {
+        _deviceName = [SGRDeviceName new];
+        [self addSubview:_deviceName];
+    }
+    _deviceName.font = font;
+    _deviceName.textColor = color;
+    _deviceName.frame = [self x:x - w / 2 y:top w:w h:ceil(font.lineHeight) / self.unit];
+    return !_deviceName.hidden;
 }
 
 - (void)chorusAt:(CGFloat)y above:(CGFloat)above below:(CGFloat)below {
@@ -234,7 +249,8 @@ static UILabel *label(UIView *host) {
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
-    return ![touch.view isKindOfClass:UIControl.class];
+    UIView *view = touch.view;
+    return ![view isKindOfClass:UIControl.class] || ([view isKindOfClass:SGRSkinButton.class] && ((SGRSkinButton *)view).swipeable);
 }
 // Or the player's own pans, which take any touch that moves, would leave a swipe nothing.
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
@@ -278,7 +294,7 @@ static UILabel *label(UIView *host) {
 
 - (void)refreshState {
     if (!self.window) return;   // read again as the player opens
-    SPTPlayerState *state = SGPlayerState();
+    SPTPlayerState *state = SGPlayerVoiceShown(SGPlayerState());
     [self showPlaying:self.isPlaying];
     NSString *track = SGURIString(state.track.URI);
     BOOL another = !(track == _track || [track isEqualToString:_track]);
@@ -294,11 +310,11 @@ static UILabel *label(UIView *host) {
     [self tick];
 }
 
-- (NSString *)songTitle { return SGPlayerState().track.trackTitle ?: @""; }
+- (NSString *)songTitle { return SGPlayerVoiceShown(SGPlayerState()).track.trackTitle ?: @""; }
 
 // Every credited artist, as Spotify's own subtitle names them.
 - (NSString *)artistNames {
-    SPTPlayerTrack *track = SGPlayerState().track;
+    SPTPlayerTrack *track = SGPlayerVoiceShown(SGPlayerState()).track;
     NSMutableArray<NSString *> *names = [NSMutableArray array];
     if (track.artistName.length) [names addObject:track.artistName];
     for (NSUInteger i = 1; i < 8; i++) {
@@ -338,7 +354,7 @@ static NSString *clockText(double seconds) {
 }
 
 - (void)showTimes:(double)position {
-    double duration = SGPlayerState().duration;
+    double duration = SGPlayerVoiceShown(SGPlayerState()).duration;
     NSString *elapsed = clockText(position), *remaining = [@"-" stringByAppendingString:clockText(floor(duration) - floor(position))];
     if (![_elapsed.text isEqualToString:elapsed]) _elapsed.text = elapsed;
     if (![_remaining.text isEqualToString:remaining]) _remaining.text = remaining;
@@ -358,12 +374,14 @@ static NSString *clockText(double seconds) {
     return _showing && self.window && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground && !SGRCoveredByWindow(self);
 }
 
-// Once a second, as the position passes a whole one: the times change then and the line moves by a point or two.
+// Once a second, as the position passes a whole one: the times change then and the line moves by a point or two. A sheet
+// that came over the player or left it is noticed here too, as nothing reports one.
 - (void)tick {
     [_clock invalidate];
     _clock = nil;
     if (!self.clockRuns) return;
-    SPTPlayerState *state = SGPlayerState();
+    [self updateMotion];
+    SPTPlayerState *state = SGPlayerVoiceShown(SGPlayerState());
     double position = state.position, duration = state.duration;
     if (!_progress.tracking) {
         _progress.share = duration > 0 ? position / duration : 0;
@@ -386,7 +404,15 @@ static NSString *songTrack(void) {
 - (void)linesCame:(NSNotification *)note {
     if (!self.window || ![note.object isEqual:songTrack()]) return;
     [self readLines];
+    [self enableLyrics];
     [self setNeedsLayout];
+}
+
+- (void)enableLyrics {
+    BOOL there = SGRPlayerLyricsAvailable() || SGRPlayerLyricsComing();
+    if (_lyrics.enabled == there) return;
+    _lyrics.enabled = there;
+    [self setNeedsLayout];   // some styles draw its name on their page
 }
 
 - (void)readLines {
@@ -447,7 +473,7 @@ static NSString *songTrack(void) {
 - (void)refresh {
     [self refreshState];
     [self followLines];
-    _lyrics.enabled = SGRPlayerLyricsAvailable();
+    [self enableLyrics];
     [self updateMotion];
 }
 
@@ -477,11 +503,21 @@ static NSString *songTrack(void) {
     });
 }
 
+// Whether a sheet is over the style and dims it. One that does not, as Customize Player, is there for the style to be
+// watched above it. Spotify's own sheets say that they do not, and dim it themselves.
+- (BOOL)underSheet {
+    UIViewController *top = SGTopController();
+    if (!top.viewIfLoaded || [self isDescendantOfView:top.view]) return NO;
+    UISheetPresentationController *sheet = top.sheetPresentationController;
+    BOOL theSystems = [NSBundle bundleForClass:sheet.class] == [NSBundle bundleForClass:UIView.class];
+    return !theSystems || !sheet.largestUndimmedDetentIdentifier;
+}
+
 - (void)updateMotion {
     NSProcessInfo *phone = NSProcessInfo.processInfo;
     BOOL moves = _showing && self.window && self.isPlaying && UIApplication.sharedApplication.applicationState == UIApplicationStateActive
               && !SGRPlayerIsTransitioning() && !SGRReduceMotion() && !phone.lowPowerModeEnabled
-              && phone.thermalState < NSProcessInfoThermalStateSerious && !SGRCoveredByWindow(self);
+              && phone.thermalState < NSProcessInfoThermalStateSerious && !SGRCoveredByWindow(self) && !self.underSheet;
     if (moves == _moves) return;
     _moves = moves;
     [self setMoving:moves];

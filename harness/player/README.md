@@ -43,6 +43,22 @@ come late, out of order, or not at all.
   the one logged after `want`. At 21.5 s the lyrics close. Then the progress bar is dragged, which must seek
   once, to where it was let go, and at 22.5 s VoiceOver's escape must take the window away and make the player's
   window the key window again. Each check logs `ok` or `WRONG`; there is no summary line.
+- `queue` is the queue in the player (`queue.m`), over a made-up player with made-up songs. The queue button must open it
+  in the cover's place, with what was queued first at the top and what played above; a song moved, removed, cleared,
+  tapped and played on must leave the player's list as it should be, and the lyrics button must swap the two. Then a row is
+  held: what its menu offers for a song to come, a played one, a file on the phone and a song without a name, and that each
+  choice acts on the song it was opened on when the queue has moved on. `HARNESS_HOLD="Night Ferry"` leaves that row's menu
+  open for a picture instead (`HARNESS_LIGHT=1` in light mode). The log ends with
+  `queue checks: n of m right -- PASS` or `FAIL`, and the queue stays open for a picture. `HARNESS_QUEUE=empty` has
+  nothing to come, launched with `-NSForceRightToLeftWritingDirection YES -AppleTextDirection YES` it is laid out right to left.
+- `podcast` is that queue over an episode whose transcript is in the cover's place, with episodes in the list. It must open,
+  with the thumbnail and the title where a song's stand, and give the transcript back. An episode has its show under its name
+  and Go to Show in its menu, also one that Spotify gives as an address alone. The log ends as that of `queue` does.
+- `autoplay` is the switch at the end of that queue's Autoplay heading, over a made-up product state: a tap writes Spotify's
+  setting once, songs Spotify still has stay in the list, the heading stays without songs while the setting is off, a change
+  from elsewhere is followed, a write that changes nothing or that the account does not take says so, and there is no switch
+  without personalized recommendations, for an episode or before the account is known. The log ends as that of `queue` does.
+  `HARNESS_AUTOPLAY=on`, `off`, `empty` or `full` leaves the list open for a picture instead.
 - `scroll` moves the list up and down in code and logs whether it stayed at its top, then scrubs a mock of
   the progress bar's slider in code (issue #172): the list's pan off while it tracks, back at its end, at a
   cancel and when the slider leaves the window, and a pan that was off already left off. The log ends
@@ -56,6 +72,12 @@ come late, out of order, or not at all.
 - `video` is the player of a music video: no large cover, a small one before the title. Opening the lyrics must hide the
   video's band and the small cover, with the 72 pt thumbnail and the title where a song's stand, and closing them must
   bring both back. The log ends with `video checks: n of 4 right -- PASS` or `FAIL`.
+- `late` opens the lyrics page while a song's lines are still being looked for: the button works, the page says so after a
+  moment and keeps its controls, the lines take the words' place when they come, and the page closes when there are none.
+  The log ends with `late checks: n of 10 right -- PASS` or `FAIL`.
+- `voice` shows the DJ in the song's place and then the song again (`PlayerVoice.h`). Open lyrics must go for the DJ and come back with the song,
+  also after two sentences and in landscape, and must stay closed after a touch on the player, after the player was closed, and under a sheet.
+  The log ends with `voice checks: n of 8 right -- PASS` or `FAIL`.
 - `immersive` opens the lyrics and waits past the rest: everything but the lines fades and they grow up and down, or,
   with `HARNESS_KEEP_TITLE=1` (Hide controls at Keep the title), only the bottom stack under the title row (progress
   bar, buttons, volume row, footer) fades and they grow down. A touch where the buttons were lands on the lines, the
@@ -66,6 +88,11 @@ come late, out of order, or not at all.
   gone, Sing's mic stays with the lines and takes its own touch, and a finger held on the player (its
   touch watcher driven in code) keeps the controls up until it lifts. The log ends with
   `immersive checks: n of 17 right -- PASS` or `FAIL`.
+- `fill` is Cover shape at Full width, with covers made up in code: where the picture stands, its fade, that no player,
+  blur or held field comes with it, and that it goes for the lyrics, an episode, a coarse or missing cover, a music video
+  and a wide player, crosses over on a skip and stays over every background. `HARNESS_CANVAS_FILE` (any mp4) adds a song
+  with a clip. The log ends with `fill checks: n of 38 right -- PASS` or `FAIL` (36 without the clip). For a picture: `still` with
+  `HARNESS_SHAPE=2`, `HARNESS_COVER=busy`, `white` or `dark`, and `HARNESS_BACKGROUND`, an index.
 - `badge` shows the hold's 2× badge on the cover by hand, holds again while it fades out and lets go.
   The log ends with `badge checks: n of 3 right -- PASS` or `FAIL`.
 
@@ -91,6 +118,8 @@ come late, out of order, or not at all.
   the edition of that same name before the standard album, then a 429 and the next album finding nothing at once
   with nothing asked. The log ends with `catalog checks: n of 5 right -- PASS` or `FAIL`.
 
+- `styles` stores no player style and then Record, and counts the Player page's rows. Run it on an iPhone and on an iPad:
+  the iPad has no style row, and a style stored there does not take the cover's rows away.
 - `settings` opens the redesign's Player page (`PlayerSettings.m`, with the real `Settings/` framework) over the
   player at 3 s, with the clip of `motion` in. It checks the card leads the page with a
   swatch for each background in the row under it, every name whole, the Mini player section's rows are on the
@@ -108,9 +137,24 @@ come late, out of order, or not at all.
   it without asking the server again. Fluid and then Animated again bring it back at once. The clip's address is
   the run's own, so the store never has it from a run before. The log ends with
   `preview checks: n of 7 right -- PASS` or `FAIL`; on the sources before the fix it read 5 of 7.
+- `indicator` counts the volume rows' own volume views that are shown, which keep iOS's volume indicator away: one while a row
+  can be seen, none with the lyrics alone, in the landscape player's lyrics or under a style without the row. For an iPhone: the
+  wide landscape player keeps its controls beside the lines. The log ends with `indicator checks: n of 10 right -- PASS` or `FAIL`.
+||||||| 8941535e0
+- `volume` drags the volume row in code and reads the taps it asks for: the progress bar's grab, tick at each tenth, end, the
+  volume's own tap at full, and release, none at the song's chorus, and none when the volume moves without a finger. It never moves the simulator's
+  volume. The log ends with `volume checks: n of 11 right -- PASS` or `FAIL`.
+- `turnedtitle` touches the landscape player's title and artist: a tap fires the upright one's own, a swipe skips, and a drag
+  down, on the progress bar or on the volume does neither. The player is a mock. The log ends with
+  `turnedtitle checks: n of 20 right -- PASS` or `FAIL`. Not checked: Reduce Motion and right to left.
 - `next` begins songs whose lines are kept already, while the player itself still names the song before, and looks at
   the lines of a player style (`Theme/SkinView.m`), the player's own line (`SGRLyricLine.m`) and at whether there are lyrics to open. The log ends with
   `next checks: n of 4 right -- PASS` or `FAIL`.
+- `retro` puts Classic Amp, Media 9 and Media 11 up with made up lyrics lines: the line too long for its place scrolls, the
+  others stand still at the same size, and a song without lines dims the Lyrics button. A visualization with no
+  sound to draw rests. `HARNESS_STYLE` (`SGRSkinAmp`,
+  `SGRSkinMedia9`, `SGRSkinMedia11`) is the one in front for a picture in the first 12 seconds. The log ends with
+  `retro checks: n of 13 right -- PASS` or `FAIL`.
 - `switch` turns Spotify's own switch for lyrics in the player off and on (the bool its "Hide lyrics" chip writes) and
   follows the line over the progress bar on every frame (`PlayerLyricLine.x`): it fades out and in, stays away on the next
   song and sideways, the title never moves, and the lyrics button keeps its lyrics. At a change of line the
@@ -122,7 +166,7 @@ come late, out of order, or not at all.
 - `customize` opens Customize Player as the ⋯ menu does. The sheet starts under the cover's room; its rows are the ones
   that change what is up (the cover, a style, the lyrics), as each comes and goes under it; Square and 80 % are on the
   cover at once and still there after the lyrics; Photo with none picked changes the background only once one is. The log
-  ends with `customize checks: n of 11 right -- PASS` or `FAIL`.
+  ends with `customize checks: n of 10 right -- PASS` or `FAIL`.
 - `card` plays nothing and opens the Player page at 1 s, then logs the card's title, artist and cover size: with
   no track ever played, Not Playing over the accent's gradient; with `HARNESS_LAST=1`, a last track played with a
   long title (gliding), its cover from the picture server and a Canvas of the run's own (`HARNESS_CANVAS_FILE`).
@@ -148,8 +192,13 @@ come late, out of order, or not at all.
 - `refuse`, with `HARNESS_DJ=1`, is the DJ's X in the title row (`PlayerHeader.x`). It checks its place between the title and the add
   button, that the title ends before it, its 44 pt of touch and a tap, closed and with the lyrics open, and that it goes and the title
   gets its room back on a song the listener asked for. Launch it with `-AppleTextDirection YES -NSForceRightToLeftWritingDirection YES`
-  for right to left. `HARNESS_PLAIN=1` is the Plain checkmark option and `HARNESS_ASKED=1` a song that was asked for, in every scenario.
+  for right to left. `HARNESS_PLAIN=1` is Save button's No circle, `HARNESS_STAR=1` its Star, and `HARNESS_ASKED=1` a song that was asked for, in every scenario.
   The log ends with `refuse checks: n of 12 right -- PASS` or `FAIL`.
+- `device` is Device name (`PlayerDeviceName.m`), the name under the footer's device button. The audio session reports made-up
+  Bluetooth headphones: nothing while the switch is off, the name in its place with the row's glyphs unmoved, its touches and a tap, one too
+  long, and none for the phone's own speaker. The log ends with `device checks: n of 13 right -- PASS` or `FAIL`.
+  `HARNESS_ROUTE=<name>` turns the switch on over headphones of that name in every other scenario, and
+  `HARNESS_STYLE=SGRSkinHandheld` or `SGRSkinWater` lays that player style over the player.
 - `still` does nothing to the player, for a picture of it. `HARNESS_TOP` is where the header begins (59 on an iPhone 15 Pro, 62 if unset),
   `HARNESS_SONG`, `HARNESS_BY` and `HARNESS_NAME` the title, the artist and what plays (Spotify writes "Queue" or nothing over the DJ's songs), `HARNESS_REASON` why the DJ picked the set,
   `HARNESS_COVER=light` a light cover and `HARNESS_LYRICS=0` a song without lyrics. They work in every scenario.

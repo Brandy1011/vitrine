@@ -32,6 +32,8 @@ void SGRStyleSearchPullHint(UIView *hint, const void *paneKey, const void *dimKe
 void SGRLayoutSearchPullHint(UIView *hint, UIImageView *glyph, UILabel *label, CGRect frame, BOOL expanded,
                              const void *paneKey, const void *dimKey) {}
 void SGRNotePlaylistSortSource(UIView *button) {}
+BOOL SGRPlaylistSelecting(UIView *chip) { return ((UIControl *)chip).selected; }
+UIView *SGRPlaylistSelectHost(UIView *tile) { return nil; }
 BOOL SGROpenLegacyPlaylistSort(UIView *anchor, UIView *nativeSource) { return NO; }
 void SGRSetSheetPaintRoot(UIView *root) {}
 NSString *SGRPlaylistFormatListType(UIViewController *headerVC) { return nil; }
@@ -53,8 +55,13 @@ void MSHookMessageEx(Class cls, SEL sel, IMP replacement, IMP *original) {}
 // The id check of SGRPhotoPick.m, asked only for an artist's photo, which the harness shows none of.
 NSString *SGRPlainID(NSString *identifier) { return nil; }
 
-// Kit/SGRPlainCheck.x: Plain checkmark is off, as it is by default.
-BOOL SGRPlainCheckOn(void) { return NO; }
+// Kit/SGRPlainCheck.x: Save button is Circle, as it is by default. HARNESS_SAVE=plain or star is another look.
+static NSString *saveLook(void) { return NSProcessInfo.processInfo.environment[@"HARNESS_SAVE"]; }
+BOOL SGRPlainCheckOn(void) { return saveLook() != nil; }
+NSString *SGRSaveSymbol(BOOL saved) {
+    if ([saveLook() isEqualToString:@"star"]) return saved ? @"star.fill" : @"star";
+    return saved ? @"checkmark" : @"plus";
+}
 void SGRBounceCheck(UIImageView *check) {}
 
 // LibraryPinnedRow.x: no pinned row.

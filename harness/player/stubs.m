@@ -36,6 +36,11 @@ NSString *SGURIString(id uri) {
 // A player that plays what the harness tells it to, reporting on the main thread the way
 // Shared/Player/PlayerState.x moves Spotify's reports onto it.
 @implementation SPTPlayerTrack
+- (id)copyWithZone:(NSZone *)zone {
+    SPTPlayerTrack *copy = [SPTPlayerTrack new];
+    for (NSString *key in @[@"URI", @"metadata", @"artistName"]) [copy setValue:[self valueForKey:key] forKey:key];
+    return copy;
+}
 @end
 @implementation SPTPlayerOptions
 @end
@@ -43,6 +48,11 @@ static NSString *sg_named;   // see SGRHarnessNames
 NSInteger SGKaraokePositionMs(void);
 @implementation SPTPlayerState
 // The harness' own clock, which in `next` is still the song before's.
+- (id)copyWithZone:(NSZone *)zone {
+    SPTPlayerState *copy = [SPTPlayerState new];
+    for (NSString *key in @[@"track", @"isPaused", @"isPlaying", @"playbackSpeed", @"duration"]) [copy setValue:[self valueForKey:key] forKey:key];
+    return copy;
+}
 - (double)position { return sg_named ? 0 : SGKaraokePositionMs() / 1000.0; }
 @end
 
@@ -84,12 +94,30 @@ void SGRHarnessSetTrack(NSString *uri, NSString *imageURI, BOOL paused) {
     [state setValue:@(!paused) forKey:@"isPlaying"];
     [state setValue:@(paused ? 0 : 1) forKey:@"playbackSpeed"];
     sg_state = state;
-    for (id<SGPlayerStateObserver> observer in sg_observers.allObjects) [observer playerStateDidChange:state];
+    // Their order is a hash table's. HARNESS_KIT_LAST puts the Kit's artwork after everybody who asks for it.
+    NSArray *observers = sg_observers.allObjects;
+    if (env[@"HARNESS_KIT_LAST"]) {
+        observers = [observers sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
+            Class kit = NSClassFromString(@"SGRArtworkFollower");
+            return [@([a isKindOfClass:kit]) compare:@([b isKindOfClass:kit])];
+        }];
+    }
+    for (id<SGPlayerStateObserver> observer in observers) [observer playerStateDidChange:state];
+}
+// The state as it is now, as the player reports one with another context.
+void SGReportPlayerStateAgain(void) {
+    for (id<SGPlayerStateObserver> observer in sg_observers.allObjects) {
+        if ([observer respondsToSelector:@selector(playerStateDidReport:)]) [observer playerStateDidReport:sg_state];
+        [observer playerStateDidChange:sg_state];
+    }
 }
 
 #pragma mark - Shared/Haptics
 
-void SGPlayFeedback(NSInteger feedback) {}
+// Every tap asked for, in order (`volume`).
+NSMutableArray<NSNumber *> *sg_harnessTaps;
+void SGPlayFeedback(NSInteger feedback) { [sg_harnessTaps addObject:@(feedback)]; }
+void SGGestureSetObserver(void (^observer)(NSInteger action)) {}
 void SGPrepareFeedback(NSInteger feedback) {}
 
 #pragma mark - Shared/LyricsSources
@@ -126,8 +154,11 @@ NSArray<SGKaraokeLine *> *SGKaraokeLinesForTrack(NSString *trackID) { return sg_
 void SGKaraokeKeepLines(NSString *trackID, NSArray<SGKaraokeLine *> *lines) { sg_lines = lines; }
 void SGKaraokeRequestLyrics(NSString *trackID) {}
 NSNotificationName const SGKaraokeLinesKeptNotification = @"harness.karaokeLinesKept";
-BOOL SGKaraokeLooking(NSString *trackID) { return NO; }
-id SGKaraokePlayer(void) { return nil; }
+static BOOL sg_looking;   // the `late` scenario: the lines are still being looked for
+void SGRHarnessLooking(BOOL looking) { sg_looking = looking; }
+BOOL SGKaraokeLooking(NSString *trackID) { return sg_looking; }
+id sg_harnessPlayer;   // `turnedtitle`: what is asked of the player
+id SGKaraokePlayer(void) { return sg_harnessPlayer; }
 SPTPlayerTrack *SGKaraokeTrackFor(NSString *trackID) { return nil; }
 void SGKaraokeRememberTrack(SPTPlayerTrack *track, NSString *trackID) {}
 
@@ -205,6 +236,7 @@ void SGPlayerHoldSpeed(double speed) { sg_speed = speed ?: 1; NSLog(@"[harness] 
 
 static _Atomic(SGAudioOutputReader) sg_reader;
 static dispatch_source_t sg_audio;
+_Atomic(BOOL) sgr_harnessNoSound;   // the song plays on, but nothing reaches the reader, as when another device plays it
 
 BOOL SGRHarnessReading(void) { return atomic_load(&sg_reader) != NULL; }
 
@@ -230,6 +262,7 @@ void SGAudioSetOutputReader(SGAudioOutputReader reader) {
     sg_audio = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_queue_create("harness.audio", DISPATCH_QUEUE_SERIAL));
     dispatch_source_set_timer(sg_audio, DISPATCH_TIME_NOW, (uint64_t)(1024 / 48000.0 * NSEC_PER_SEC), NSEC_PER_MSEC);
     dispatch_source_set_event_handler(sg_audio, ^{
+        if (atomic_load(&sgr_harnessNoSound)) return;
         static float buffer[1024];
         synthesize(buffer, played, 1024, 48000);
         played += 1024;
@@ -320,7 +353,8 @@ void MSHookMessageEx(Class _class, SEL message, IMP hook, IMP *old) {
 #import "Redesigned/Player/Player.h"
 
 void SGOpenModSettings(UIView *source) {}
-BOOL SGOpenSpotifyURI(NSURL *uri) { NSLog(@"[harness] open %@", uri); return NO; }
+NSURL *sgr_harnessOpened;   // the last one, for queue.m
+BOOL SGOpenSpotifyURI(NSURL *uri) { NSLog(@"[harness] open %@", uri); sgr_harnessOpened = uri; return NO; }
 // The harness's player is the whole screen from the start.
 BOOL SGPlayerIsOpen(void) { return YES; }
 void SGPlayerRememberSpeedPitchChanged(BOOL on) {}
@@ -330,6 +364,7 @@ BOOL SGKaraokeInAnotherLanguage(NSArray<SGKaraokeLine *> *lines, NSString *langu
 NSString *SGLyricsErrorTitle(NSString *error) { return @"Translation Failed"; }
 @implementation SGSponsorBlockOverlay
 + (void)attachToSlider:(UIView *)slider {}
++ (void)sliderLaidOut:(UIView *)slider {}
 + (void)refreshAll {}
 @end
 
@@ -358,15 +393,15 @@ void SGRDJPlayerMenuWatch(UIView *button) {}
 // Shared/LyricsPiP.
 void SGLyricsPiPWatch(UIView *lyrics) { NSLog(@"harness: the Picture in Picture window is told of the lyrics in %@", lyrics.window.class); }
 // SGRPlainCheck.x.
-BOOL SGRPlainCheckOn(void) { return NSProcessInfo.processInfo.environment[@"HARNESS_PLAIN"] != nil; }
+static BOOL starLook(void) { return NSProcessInfo.processInfo.environment[@"HARNESS_STAR"] != nil; }
+BOOL SGRPlainCheckOn(void) { return starLook() || NSProcessInfo.processInfo.environment[@"HARNESS_PLAIN"] != nil; }
+NSString *SGRSaveSymbol(BOOL saved) {
+    if (starLook()) return saved ? @"star.fill" : @"star";
+    return saved ? @"checkmark" : @"plus";
+}
 // ArtistBlock.m: the mock tracks have one artist each, which the landscape player reads from the track itself.
 NSString *const SGArtistName = @"name";
 NSArray<NSDictionary *> *SGArtistsOfTrack(id track) { return @[]; }
-// ControlHaptics.x.
-void SGScrubBegan(float position) {}
-void SGScrubMoved(float position) {}
-BOOL SGScrubPassedMark(float *at, float to) { return NO; }
-void SGScrubSetMarks(NSArray<NSNumber *> *marks) {}
 // AppLandscape.x: the harness' own window doesn't turn with the player.
 BOOL SGRAppTurns(void) { return NO; }
 BOOL SGRWideBothWays(CGSize size) { return MIN(size.width, size.height) > 500; }
@@ -378,6 +413,10 @@ BOOL SGRPlayerSkinShowing(void) { return sgr_harnessStyled && !SGRPlayerLyricsOp
 void SGRPlayerSkinUpdate(void) {}
 BOOL SGRPlayerSkinFits(void) { return YES; }
 void SGRPlayerSkinFollowStyle(void) {}
+
+// PlayerQuality.x: what `retro` has Spotify report.
+NSString *sgr_harnessQuality;
+NSString *SGRPlayerQualityNow(void) { return sgr_harnessQuality; }
 
 UIFont *SGRLookFont(UIFont *font) { return font; }
 
@@ -410,3 +449,8 @@ NSUInteger SGRHarnessDJMenus(void) { return sg_djMenus; }   // how many times it
 #pragma mark - Shared/Player/SGAccount.x
 
 NSString *SGAccount(void) { return @"account"; }
+
+// TabBarUIKit.x, Apple's tab bar as an option: off here.
+BOOL SGRSystemTabBarAvailable(void) { return NO; }
+void SGRUIKitTabBarMinimizeChanged(void) {}
+BOOL SGRUIKitTabBarOn(void) { return NO; }

@@ -7,6 +7,7 @@
 //     MusicHaptics.x       Spotify's audio output listened to, and Core Haptics played along with it
 //     SGMusicAnalyzer.m    the listening: taps and a rumble out of the samples
 //     SystemMusicHaptics.x iOS's own Music Haptics given the song's Apple Music id or ISRC (In the Background)
+//     SpotifyISRC.m        a track's ISRC asked of Spotify, one request for all who want it
 //     SGHapticTrack.m      the pure steps behind it: Spotify's extended metadata asked and read, Apple's songs matched
 //     HapticsSettings.m    the Vibrations page: its cards, each one's strength, what Music Haptics follows, its two
 //                          switches, and the move to them from the one choice of before
@@ -62,11 +63,12 @@ typedef NS_ENUM(NSInteger, SGFeedback) {
     SGFeedbackToggle,    // shuffle, repeat
     SGFeedbackAdd,       // the add button: liked songs, a playlist
     SGFeedbackGrab,      // a finger takes the scrubber
-    SGFeedbackDetent,    // the scrubber passing a tenth of the song, a cover swipe passing halfway
+    SGFeedbackDetent,    // the scrubber passing a tenth of the song, the volume a tenth, a cover swipe passing halfway
     SGFeedbackEdge,      // the scrubber reaching the start or the end
     SGFeedbackRelease,   // the scrubber let go
     SGFeedbackTab,       // another tab opened
     SGFeedbackMark,      // the scrubber passing a mark on its bar (a chorus)
+    SGFeedbackFull,      // the volume reaching its most
 };
 
 // Plays `feedback` while Controls is on.
@@ -106,10 +108,17 @@ void SGMusicHapticsSetSystemCovers(BOOL covers);
 BOOL SGMusicHapticsSystemCovers(void);
 // From its strength and its choice of what to follow: reads them again, for the next tap.
 void SGMusicHapticsSettingsChanged(void);
-// The taps of a progress bar under the finger, at its place from 0 to 1: the grab, then one at each tenth and at either
-// end (ControlHaptics.x). Main thread.
-void SGScrubBegan(float position);
-void SGScrubMoved(float position);
+// The taps of a bar under the finger, at its place from 0 to 1: the grab, then one at each tenth and at either end
+// (ControlHaptics.x). Each bar keeps its own SGScrub, as two can be held at once. `song`: the bar is the song's, which the
+// marks below are on; the volume's is not, and its full end has a tap of its own. Main thread.
+typedef struct {
+    int tenth;
+    float at;
+    BOOL atEdge, song;
+    NSUInteger ticks;
+} SGScrub;
+void SGScrubBegan(SGScrub *scrub, float position, BOOL song);
+void SGScrubMoved(SGScrub *scrub, float position);
 // The places marked on the bar of the song playing, 0 to 1, nil for none: a tap as the scrubber passes one.
 void SGScrubSetMarks(NSArray<NSNumber *> *marks);
 // Whether the move to `to` has passed a mark since `at`, for a bar that plays its own taps: `at` is where the last such
@@ -133,8 +142,9 @@ BOOL SGSystemMusicHapticsOn(void);
 void SGSetSystemMusicHapticsOn(BOOL on);
 extern NSNotificationName const SGSystemMusicHapticsChangedNotification;
 
-// A Spotify track URI's ISRC from Spotify's own metadata (SystemMusicHaptics.x), nil for none, on the main queue.
-// Kept for the last 100 tracks; `tries` asks again 4 s apart when Spotify does not answer.
+// A Spotify track URI's ISRC from Spotify's own metadata (SpotifyISRC.m), nil for none, on the main queue.
+// Kept for the last 100 tracks; `tries` asks again 4 s apart when Spotify does not answer. Everyone who asks
+// while a request for the track is out shares its answer.
 void SGSpotifyISRC(NSString *uri, NSUInteger tries, void (^done)(NSString *isrc));
 // The ISRC when it is one of those kept, with nothing asked; nil when it is not, or has none.
 NSString *SGKnownISRC(NSString *uri);

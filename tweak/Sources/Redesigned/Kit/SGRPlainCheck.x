@@ -1,5 +1,5 @@
-// Plain checkmark (Appearance): Spotify's circled plus and tick on a song swapped for a plus and a checkmark without
-// their circles, the checkmark in the accent.
+// Save button (Appearance), Plain and Star: Spotify's circled plus and tick on a song swapped for a plus and a checkmark
+// without their circles, or for a star, outlined and then filled, the saved song's in the accent.
 //
 // The Add button (id=Components.UI.AddToButton, a UIButton) draws its state with a Lottie animation in a
 // StateMicroInteractionView<AddToButtonState>: a circled plus when the song is not saved, an accent circle with a tick
@@ -15,6 +15,9 @@
 // While Spotify plays its recommended songs, the player has a "Don't play this" button beside Add: an Encore Tertiary
 // button drawing a thin cross in an SPTEncoreIconView. It gets a cross of the checkmark's size and weight.
 //
+// Search's first result has its Add button on a glass circle (SGRPlainCheckOnGlass): there the plus is always drawn plain,
+// Spotify's own circle ringing the glass's otherwise, and a saved song's tick follows the setting.
+//
 // Each glyph is as large as the icons beside it, which the size Spotify drew its own at tells: the row's 16 pt ⋯, the
 // 20 or 24 pt buttons of a card and the now playing bar, and the player's shuffle and repeat. A plus and the cross are as
 // bright as those too: dimmed in a row, white elsewhere.
@@ -23,7 +26,9 @@
 #import "SGRKit.h"
 
 // Symbol point sizes. A bold checkmark draws about 0.9 of its own: 14, 20 and 22 pt.
-static const CGFloat kRowSize = 16, kCardSize = 22, kPlayerSize = 24;
+static const CGFloat kRowSize = 16, kCardSize = 22, kPlayerSize = 24, kGlassSize = 18;
+// A star is wider than a checkmark of its point size and closes up when bold.
+static const CGFloat kStarScale = 0.92;
 static NSString *const kAddId = @"Components.UI.AddToButton", *const kRowTickId = @"Components.UI.CurateUndoButton",
                 *const kPlaylistTickId = @"Components.UI.CurationButton",
                 *const kBanId = @"feedback_headunit_right_ban_button_accessibility_identifier";
@@ -32,15 +37,22 @@ static NSString *const kAddId = @"Components.UI.AddToButton", *const kRowTickId 
 - (UIColor *)foregroundColor;
 @end
 
-static char kGlyphKey, kAnimationKey, kIconKey, kSavedKey, kSymbolKey, kSizeKey, kTouchedKey;
+static char kGlyphKey, kAnimationKey, kIconKey, kSavedKey, kSymbolKey, kSizeKey, kTouchedKey, kOnGlassKey;
 // How long after a touch a change to saved is taken for the answer to it.
 static const CFTimeInterval kAnswerTime = 2;
 
-BOOL SGRPlainCheckOn(void) {
-    static BOOL on;
+static SGRSaveLook launchLook(void) {
+    static SGRSaveLook look;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ on = SGHidden(SGRKeyPlainCheck); });
-    return on;
+    dispatch_once(&once, ^{ look = SGRSaveLookPicked(); });
+    return look;
+}
+
+BOOL SGRPlainCheckOn(void) { return launchLook() != SGRSaveLookCircle; }
+
+NSString *SGRSaveSymbol(BOOL saved) {
+    if (launchLook() == SGRSaveLookStar) return saved ? @"star.fill" : @"star";
+    return saved ? @"checkmark" : @"plus";
 }
 
 static UIView *animationIn(UIView *button) {
@@ -70,7 +82,9 @@ static UIImageView *glyphOver(UIView *button, NSString *symbol, CGFloat size) {
         objc_setAssociatedObject(button, &kGlyphKey, glyph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (objc_getAssociatedObject(glyph, &kSymbolKey) != symbol || [objc_getAssociatedObject(glyph, &kSizeKey) doubleValue] != size) {
-        UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:size weight:UIImageSymbolWeightBold];
+        BOOL star = [symbol hasPrefix:@"star"];
+        UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:star ? size * kStarScale : size
+                                                                                                   weight:star ? UIImageSymbolWeightSemibold : UIImageSymbolWeightBold];
         glyph.image = [UIImage systemImageNamed:symbol withConfiguration:configuration];
         objc_setAssociatedObject(glyph, &kSymbolKey, symbol, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(glyph, &kSizeKey, @(size), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -105,7 +119,7 @@ static void noteTouches(UIView *button) {
 
 // Colors only when the state changes: Follow the cover paints a saved song's checkmark after this, told by the identifier.
 static void showCheck(UIView *button, BOOL saved, CGFloat size) {
-    UIImageView *check = glyphOver(button, saved ? @"checkmark" : @"plus", size);
+    UIImageView *check = glyphOver(button, SGRSaveSymbol(saved), size);
     NSNumber *shown = objc_getAssociatedObject(button, &kSavedKey);
     if (shown && shown.boolValue == saved) {
         // A plus laid out small first and then at its own size is as bright as that one.
@@ -125,6 +139,15 @@ static void conceal(UIView *drawn) {
     if (drawn && drawn.alpha != 0) drawn.alpha = 0;
 }
 
+// Spotify's own icon back on a button the Kit no longer draws over.
+static void giveBack(UIButton *button, UIView *animation) {
+    UIImageView *glyph = objc_getAssociatedObject(button, &kGlyphKey);
+    if (!glyph.superview) return;
+    [glyph removeFromSuperview];
+    animation.alpha = 1;
+    objc_setAssociatedObject(button, &kSavedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 static void showState(UIButton *button) {
     NSString *name = button.accessibilityIdentifier;
     if ([name isEqualToString:kAddId]) {
@@ -132,14 +155,27 @@ static void showState(UIButton *button) {
         // Its container, the button's own subview, is laid out with the button; the animation itself only after it.
         CGFloat width = animation.superview.bounds.size.width;
         if (width <= 0) return;    // selected before its first layout, which comes back here
+        BOOL onGlass = objc_getAssociatedObject(button, &kOnGlassKey) != nil;
+        if (!SGRPlainCheckOn() && (!onGlass || button.isSelected)) {
+            giveBack(button, animation);
+            return;
+        }
         conceal(animation);
-        showCheck(button, button.isSelected, sizeForAnimation(width));
-    } else if ([name isEqualToString:kRowTickId]) {
+        showCheck(button, button.isSelected, onGlass ? kGlassSize : sizeForAnimation(width));
+    } else if (SGRPlainCheckOn() && [name isEqualToString:kRowTickId]) {
         UIImageView *tick = button.imageView;
         if (!tick.image) return;
         conceal(tick);
         showCheck(button, YES, kRowSize);
     }
+}
+
+void SGRPlainCheckOnGlass(UIButton *button, BOOL on) {
+    if ((objc_getAssociatedObject(button, &kOnGlassKey) != nil) != on) {
+        objc_setAssociatedObject(button, &kOnGlassKey, on ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!on && !SGRPlainCheckOn()) giveBack(button, animationIn(button));
+    }
+    showState(button);
 }
 
 // The accent at launch, which SGRAccent.x made Spotify's green into.
@@ -176,24 +212,25 @@ static void showEncoreState(UIView *button) {
 %hook UIButton
 - (void)layoutSubviews {
     %orig;
-    showState(self);
+    if (SGRPlainCheckOn() || objc_getAssociatedObject(self, &kOnGlassKey)) showState(self);
 }
 
 - (void)setSelected:(BOOL)selected {
     %orig;
-    showState(self);
+    if (SGRPlainCheckOn() || objc_getAssociatedObject(self, &kOnGlassKey)) showState(self);
 }
 %end
 
 %hook _TtCCE16Encore_ButtonKitO16EncoreFoundation6Encore6Button8Tertiary
 - (void)layoutSubviews {
     %orig;
-    showEncoreState((UIView *)self);
+    if (SGRPlainCheckOn()) showEncoreState((UIView *)self);
 }
 %end
 
 %ctor {
-    if (!SGRedesignedUI() || !SGRPlainCheckOn()) return;
+    // Installed with the setting off as well, for the buttons on glass.
+    if (!SGRedesignedUI()) return;
     NSInteger rgb = SGRAccentRGB();
     launchAccent[0] = ((rgb >> 16) & 0xFF) / 255.0;
     launchAccent[1] = ((rgb >> 8) & 0xFF) / 255.0;

@@ -7,8 +7,10 @@
 #import "Redesigned/Playlist/Playlist.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/Pixie/PixieDownloads.h"
+#import "Shared/Player/KaraokePanel.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
+#import "Shared/Sing/Sing.h"
 
 UIColor *SGRAccentColor(void) { return nil; }
 void SGRSetSheetPaintRoot(UIView *root) {}
@@ -25,8 +27,17 @@ BOOL SGPixieCanDownloadTrack(NSString *uri) { return NO; }
 void SGPixieDownloadTrack(NSString *uri, NSString *title) {}
 void SGPixieReadTrackState(NSString *uri, NSTimeInterval timeout, void (^done)(SGPixieTrackState state)) {}
 UIViewController *SGPlayerSpeedPitchPanelController(void) { return nil; }
+UIViewController *SGKaraokePanelController(void) { UIViewController *panel = [UIViewController new]; panel.title = @"Karaoke"; return panel; }
 // Shared/LyricsPiP: the lyrics offer no Picture in Picture here.
 UIAction *SGLyricsPiPAction(void) { return nil; }
+// Shared/Sing: `karaoke` has Karaoke able to run, so the menu has its row; nowhere else.
+BOOL sg_singOn;
+BOOL SGSingMenuOffered(void) { return [NSProcessInfo.processInfo.arguments containsObject:@"karaoke"]; }
+BOOL SGSingOn(void) { return sg_singOn; }
+void SGSetSingOn(BOOL on) { sg_singOn = on; }
+SGSingState sg_singState = SGSingStateSinging;
+SGSingState SGSingCurrentState(void) { return sg_singState; }
+NSString *SGSingStatusText(void) { return @"Too slow"; }
 // SponsorBlock: submitting and voting are off, so the menu has no row for them.
 BOOL SGSponsorBlockContributeAvailable(void) { return NO; }
 void SGSponsorBlockShowContribute(void) {}
