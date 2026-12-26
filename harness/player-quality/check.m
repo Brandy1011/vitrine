@@ -96,6 +96,10 @@ static id<SGPlayerStateObserver> sg_observer;
 void SGAddPlayerStateObserver(id<SGPlayerStateObserver> observer) { sg_observer = observer; }
 BOOL SGHidden(NSString *key) { return [key isEqualToString:SGRKeyPlayerQuality]; }
 NSString *SGL(NSString *text) { return text; }
+// The anchored local file (SGLosslessEngine.m): its label stands in for Spotify's stream quality.
+static NSString *sg_losslessLabel;
+BOOL SGLosslessPlaying(void) { return sg_losslessLabel != nil; }
+NSString *SGLosslessQualityLabel(void) { return sg_losslessLabel; }
 void SGLogRemember(NSString *line) {}
 BOOL SGRedesignedUI(void) { return YES; }
 Class SGRDJClass(NSString *name) { return Nil; }
@@ -171,6 +175,10 @@ static void checkNames(void) {
     for (NSString *unproved in @[@"unknown_bitrate_level", @"petrel", @"", @"hifi_32"]) CHECK(!SGRQualityName(unproved));
     CHECK(!SGRQualityName(nil));
     CHECK(!SGRQualitySettingName(-1) && !SGRQualitySettingName(6));
+    // Anchored, the chip names the file's real depth/rate; not anchored, Spotify's level shows.
+    sg_losslessLabel = @"无损 FLAC 24bit/96kHz";
+    CHECK([SGRPlayerQualityNow() isEqual:sg_losslessLabel]);
+    sg_losslessLabel = nil;
 }
 
 static void checkMenu(void) {

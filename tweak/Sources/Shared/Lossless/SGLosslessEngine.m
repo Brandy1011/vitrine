@@ -171,11 +171,39 @@ typedef struct {
     ExtAudioFileRef file;
     double fileRate, rate;
     uint64_t frames;                        // at the client rate
+    uint32_t bits;                          // the file's own bit depth, 0 when it does not declare one
+    bool alac;
 } Reader;
 
 static void closeReader(Reader *reader) {
     if (reader->file) ExtAudioFileDispose(reader->file);
     *reader = (Reader){0};
+}
+
+// The file's real bit depth. CoreAudio leaves mBitsPerChannel 0 for some FLAC/ALAC files, so fall
+// back to what the file itself declares: FLAC's STREAMINFO, ALAC's source-data format flag.
+static uint32_t sourceBits(AudioStreamBasicDescription source, NSString *path) {
+    if (source.mBitsPerChannel >= 8 && source.mBitsPerChannel <= 32) return source.mBitsPerChannel;
+    if (source.mFormatID == kAudioFormatAppleLossless) {
+        switch (source.mFormatFlags & 0xF) {   // kAppleLosslessFormatFlag_*BitSourceData
+            case 1: return 16;
+            case 2: return 20;
+            case 3: return 24;
+            case 4: return 32;
+            default: return 0;
+        }
+    }
+    if (source.mFormatID == kAudioFormatFLAC) {
+        NSFileHandle *fh = [NSFileHandle fileHandleForReadingAtPath:path];
+        NSData *head = [fh readDataOfLength:42];
+        [fh closeFile];
+        const uint8_t *b = head.bytes;
+        if (head.length >= 42 && !memcmp(b, "fLaC", 4)) {
+            uint32_t bits = ((((uint32_t)b[20] & 1) << 4) | (b[21] >> 4)) + 1;
+            if (bits >= 8 && bits <= 32) return bits;
+        }
+    }
+    return 0;
 }
 
 static BOOL openReader(Reader *reader, NSString *path, double rate, NSString **error) {
@@ -198,7 +226,8 @@ static BOOL openReader(Reader *reader, NSString *path, double rate, NSString **e
         *error = @"not stereo FLAC or ALAC";
         return NO;
     }
-    *reader = (Reader){file, source.mSampleRate, rate, (uint64_t)floor(frames * rate / source.mSampleRate)};
+    *reader = (Reader){file, source.mSampleRate, rate, (uint64_t)floor(frames * rate / source.mSampleRate),
+                       sourceBits(source, path), source.mFormatID == kAudioFormatAppleLossless};
     return YES;
 }
 
@@ -237,9 +266,14 @@ static float *sg_coarse;                    // the file's mono at 1/kCoarse of t
 static uint64_t sg_coarseCount;
 static _Atomic uint64_t sg_anchorEpoch;
 static _Atomic uint64_t sg_generation;      // the writer stops when this changes
+static _Atomic uint32_t sg_fileBits, sg_fileRate;   // the loaded file's own depth/rate, for the chip
+static atomic_bool sg_fileAlac;
 static atomic_uint sg_writers;              // writers still running
 
 static void drop(void) {
+    atomic_store(&sg_fileBits, 0);
+    atomic_store(&sg_fileRate, 0);
+    atomic_store(&sg_fileAlac, false);
     closeReader(&sg_reader);
     free(sg_coarse);
     sg_coarse = NULL;
@@ -252,6 +286,9 @@ static BOOL load(NSString *path, double rate, NSString **error) {
     drop();
     CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
     if (!openReader(&sg_reader, path, rate, error)) return NO;
+    atomic_store(&sg_fileBits, sg_reader.bits);
+    atomic_store(&sg_fileRate, (uint32_t)llround(sg_reader.fileRate));
+    atomic_store(&sg_fileAlac, sg_reader.alac);
     sg_coarseCount = sg_reader.frames / kCoarse;
     sg_coarse = calloc(sg_coarseCount + 1, sizeof(float));
     float *l = malloc(kChunk * sizeof(float)), *r = malloc(kChunk * sizeof(float));
@@ -509,4 +546,17 @@ void SGLosslessStop(BOOL release) {
 BOOL SGLosslessPlaying(void) {
     uint64_t epoch = atomic_load(&sg_anchorEpoch);
     return epoch && epoch == SGPlayerSourceEpoch();
+}
+
+NSString *SGLosslessQualityLabel(void) {
+    if (!SGLosslessPlaying()) return nil;
+    uint32_t bits = atomic_load(&sg_fileBits), rate = atomic_load(&sg_fileRate);
+    NSString *format = atomic_load(&sg_fileAlac) ? @"ALAC" : @"FLAC";
+    if (bits && rate)
+        return [NSString stringWithFormat:@"无损 %@ %ubit/%gkHz", format, bits, rate / 1000.0];
+    if (rate)
+        return [NSString stringWithFormat:@"无损 %@ %gkHz", format, rate / 1000.0];
+    if (bits)
+        return [NSString stringWithFormat:@"无损 %@ %ubit", format, bits];
+    return [NSString stringWithFormat:@"无损 %@", format];
 }

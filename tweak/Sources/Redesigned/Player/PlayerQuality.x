@@ -120,7 +120,7 @@ static void showQuality(void);
 NSString *SGRPlayerQualityNow(void) {
     // Brandy: anchored local file is what is heard, so the chip says so instead of Spotify's stream quality;
     // not anchored, the upstream quality shows as before.
-    if (SGLosslessPlaying()) return @"无损 FLAC";
+    if (SGLosslessPlaying()) return SGLosslessQualityLabel() ?: @"无损 FLAC";
     id state = SGPlayerState();
     if (![state respondsToSelector:NSSelectorFromString(@"playbackQuality")]) return nil;
     id quality = [state valueForKey:@"playbackQuality"];

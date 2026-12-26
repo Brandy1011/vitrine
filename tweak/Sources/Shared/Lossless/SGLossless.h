@@ -22,4 +22,8 @@ NSDictionary *_Nullable SGLosslessCheck(NSString *_Nullable *_Nonnull error);
 void SGLosslessStop(BOOL release);
 // Whether the file plays now: anchored, and nothing has changed the source since.
 BOOL SGLosslessPlaying(void);
+// The anchored file's own format for the quality chip, e.g. "无损 FLAC 24bit/96kHz": the file's
+// real bit depth and sample rate, not the (possibly resampled) playback rate. Nil when not playing;
+// a part the file does not declare is left out rather than guessed.
+NSString *_Nullable SGLosslessQualityLabel(void);
 NS_ASSUME_NONNULL_END
