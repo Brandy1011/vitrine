@@ -20,8 +20,12 @@ static NSString *indexPath(void) {
 }
 
 static NSString *folded(NSString *text) {
-    return [[text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet]
-        stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
+    // Spotify may title a song in Traditional (多遠都要在一起) while the file or its tag is
+    // Simplified (多远都要在一起), or the other way round: both sides read as Simplified.
+    NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if (![trimmed canBeConvertedToEncoding:NSASCIIStringEncoding])
+        trimmed = [trimmed stringByApplyingTransform:@"Hant-Hans" reverse:NO] ?: trimmed;
+    return [trimmed stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
 }
 
 // A file's title tag, length and whether the engine can play it, read once per file and kept by name and modification
