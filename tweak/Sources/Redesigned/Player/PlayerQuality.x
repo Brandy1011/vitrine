@@ -348,6 +348,7 @@ static void hostIs(UIView *view) {
     %init;
     sg_watcher = [SGRPlayerQualityWatcher new];
     SGAddPlayerStateObserver(sg_watcher);
+    [NSNotificationCenter.defaultCenter addObserverForName:SGLosslessDidAnchorNotification object:nil queue:nil usingBlock:^(NSNotification *note) { showQuality(); }];
     [NSNotificationCenter.defaultCenter addObserverForName:SGRChorusDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) { showQuality(); }];
     [NSNotificationCenter.defaultCenter addObserverForName:UIAccessibilityDarkerSystemColorsStatusDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) { showQuality(); }];
     SGRequireClasses(@[@"_TtC20NowPlaying_ModesImpl19DurationElementUnit"]);

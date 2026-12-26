@@ -7,6 +7,9 @@
 #import <Foundation/Foundation.h>
 
 #define SGKeyLossless @"spotifyglass.lossless"   // off unless set
+// Posted on the main queue when a file anchors and starts playing in place of Spotify's sound,
+// so the quality chip can say so at once instead of at the next state report or layout.
+#define SGLosslessDidAnchorNotification @"spotifyglass.lossless.didAnchor"
 
 NS_ASSUME_NONNULL_BEGIN
 // Off the main and render threads; blocks about 4 s while it records Spotify's sound. Decodes `path` once and keeps

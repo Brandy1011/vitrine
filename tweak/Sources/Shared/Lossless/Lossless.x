@@ -172,6 +172,7 @@ static dispatch_queue_t sg_storeQueue;
                     SGLosslessStoreRemember(track, path);
                 });
                 SGLog(@"lossless: playing the file from %.2f s", [anchored[@"file_seconds"] doubleValue]);
+                [NSNotificationCenter.defaultCenter postNotificationName:SGLosslessDidAnchorNotification object:nil];
                 return;
             }
             self->_retryAt = CFAbsoluteTimeGetCurrent() + kRetrySeconds;
