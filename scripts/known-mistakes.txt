@@ -64,3 +64,8 @@ repeats Shared/SponsorBlock/SGSponsorBlockEditor.m _timer
 repeats Shared/VitrineDJ/VitrineDJ.x _looks
 
 account Core/SGPrefs.m spotifyglass.djqueue.session | spotifyglass.redesign.home.shelvesSeen | spotifyglass.stats.others.asked
+english Shared/Lossless/SLDownloadToast.m 取消下载 | 正在搜索无损… | 正在 %@ 搜索… | 正在搜索无损… | 等待对方… | %@正在下载 %@ · 剩余 %@ | %@正在下载 %@ · 正在估算剩余时间…
+english Shared/Lossless/SLDownloadsPage.m 更多 | 播放 | 删除 | 下载 | 在 Soulseek 搜索歌曲或专辑 | 覆盖官方歌曲 | 请先设置 Soulseek 账号。 | 正在 Soulseek 搜索… | %lu 个结果 | 未找到无损结果 | 1 首歌曲 · 无损 | %lu 首歌曲 · 无损 | 未找到无损结果 | 暂无下载 | 播放一首歌曲并在其 ⋯ 菜单中点按“下载无损”。 | 正在下载 %@… | 已下载 %@ | 下载失败 | 无法删除文件 | 文件无法移除。
+english Shared/Lossless/SLSoulseekAccountPage.m Soulseek | 服务器：server.slsknet.org · TCP 2242 | 你的密码仅在登录成功后保存在 iOS 钥匙串中。下载使用此账号：歌曲 ⋯ 菜单中 | 正在连接… | 连接 Soulseek | 忘记已保存的凭据 | 无法解析 Soulseek 服务器。请检查网络。 | 无法连接 server.slsknet.org:2242。 | 无法发送登录请求。 | 未收到 Soulseek 的登录响应。 | Soulseek 响应无效。 | Soulseek 响应不完整。 | Soulseek 响应异常。
+direction Shared/Lossless/SLDownloadToast.m x kPad | x textX | x textX | x textX
+direction Shared/Lossless/SLDownloadsPage.m x 20
