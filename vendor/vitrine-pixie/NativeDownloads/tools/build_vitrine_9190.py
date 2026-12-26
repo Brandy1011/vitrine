@@ -232,15 +232,15 @@ def main():
                 if not matches or not all("SpotifyAudioProbe" in line for line in matches):
                     raise RuntimeError(f"Audio import not redirected: {change['symbol']}")
         with ZipFile(source) as original, ZipFile(output, "w", allowZip64=True) as result:
+            notice_names = {app + name.removeprefix("Payload/Spotify.app/") for name in notices()}
             for member in original.infolist():
-                if member.filename == app + "Frameworks/SpotifyAudioProbe.dylib":
+                if member.filename == app + "Frameworks/SpotifyAudioProbe.dylib" or member.filename in notice_names:
                     continue
                 replacement = binary.read_bytes() if member.filename == executable else vitrine.read_bytes() if vitrine and member.filename == vitrine_name else original.read(member.filename)
                 result.writestr(member, replacement)
             result.write(companion, app + "Frameworks/SpotifyAudioProbe.dylib")
             for name,data in notices().items():
                 name = app + name.removeprefix("Payload/Spotify.app/")
-                if name in original.namelist():raise ValueError("Unexpected preexisting export license path")
                 result.writestr(name,data)
 
     with ZipFile(output) as check:
