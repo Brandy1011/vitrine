@@ -1783,6 +1783,8 @@ const char *const SGLanguage_zh_Hans[] = {
     "Speed", "速度",
     "Download lossless", "下载无损",
     "Auto-download lossless", "自动下载无损",
+    "Auto-download on Wi-Fi only", "仅 WiFi 自动下载",
+    "Wait for Wi-Fi instead of using mobile data", "等连上 WiFi 再下，不用移动数据",
     "Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays", "播放时依次从酷狗、酷我、咪咕、Bandcamp、Soulseek 下载 FLAC",
     "Soulseek account", "Soulseek 账号",
     "Lossless downloads", "无损下载",

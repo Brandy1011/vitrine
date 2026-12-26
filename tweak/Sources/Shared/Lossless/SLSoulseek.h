@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 
 #define SGKeySoulseekAutoDownload @"spotifyglass.soulseek.autoDownload"   // on unless switched off
+#define SGKeySoulseekAutoDownloadWifiOnly @"spotifyglass.soulseek.autoDownloadWifiOnly"   // on unless switched off
 
 NS_ASSUME_NONNULL_BEGIN
 

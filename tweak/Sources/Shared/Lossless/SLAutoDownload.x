@@ -2,7 +2,10 @@
 // lossless engine can swap it in mid-song (and every later play). On unless switched off in
 // Player settings > Lossless. One attempt per track per launch: a song Soulseek has nothing for is not
 // searched again until Spotify restarts, and only one download runs at a time — a track skipped to
-// while another downloads waits for its next play.
+// while another downloads waits for its next play. Wi-Fi only (on unless switched off): on mobile
+// data or a personal hotspot nothing is fetched and the track is not counted as attempted, so it is
+// fetched when Wi-Fi comes back or on a later play. Manual downloads are not gated.
+#import <Network/Network.h>
 #import "Core/SGCore.h"
 #import "Shared/Player/PlayerState.h"
 #import "SGLossless.h"
@@ -18,10 +21,33 @@
 @implementation SLAutoDownloader {
     NSMutableSet<NSString *> *_attempted;
     BOOL _busy;
+    BOOL _wifi, _wifiKnown;   // unmetered: satisfied, not expensive, not cellular (5G is not always expensive)
+    nw_path_monitor_t _monitor;
+}
+
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    _monitor = nw_path_monitor_create();
+    nw_path_monitor_set_queue(_monitor, dispatch_get_main_queue());
+    __weak SLAutoDownloader *weakSelf = self;
+    nw_path_monitor_set_update_handler(_monitor, ^(nw_path_t path) {
+        SLAutoDownloader *self = weakSelf;
+        if (!self) return;
+        BOOL wifi = nw_path_get_status(path) == nw_path_status_satisfied && !nw_path_is_expensive(path)
+            && !nw_path_uses_interface_type(path, nw_interface_type_cellular);
+        BOOL came = wifi && (!self->_wifiKnown || !self->_wifi);
+        self->_wifi = wifi;
+        self->_wifiKnown = YES;
+        // Wi-Fi is back: the song playing now was held, not attempted, so fetch it.
+        if (came && SGPlayerState()) [self playerStateDidChange:SGPlayerState()];
+    });
+    nw_path_monitor_start(_monitor);
+    return self;
 }
 
 - (void)playerStateDidChange:(SPTPlayerState *)state {
     if (!SGEnabled(SGKeySoulseekAutoDownload)) return;
+    if (SGEnabled(SGKeySoulseekAutoDownloadWifiOnly) && (!_wifiKnown || !_wifi)) return;   // held, not attempted
     if (!state.isPlaying || state.isPaused) return;
     NSString *uri = SGURIString(state.track.URI);
     NSString *title = state.track.trackTitle;

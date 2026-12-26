@@ -2728,6 +2728,8 @@ const char *const SGLanguage_pl[] = {
     "As the order chooses", "As the order chooses",
     "Asking…", "Asking…",
     "Auto-download lossless", "Auto-download lossless",
+    "Auto-download on Wi-Fi only", "Auto-download on Wi-Fi only",
+    "Wait for Wi-Fi instead of using mobile data", "Wait for Wi-Fi instead of using mobile data",
     "Download lossless", "Download lossless",
     "Earlier %.1f s", "Earlier %.1f s",
     "Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays", "Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays",

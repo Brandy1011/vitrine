@@ -1783,6 +1783,8 @@ const char *const SGLanguage_ko[] = {
     "Speed", "Speed",
     "Download lossless", "Download lossless",
     "Auto-download lossless", "Auto-download lossless",
+    "Auto-download on Wi-Fi only", "Wi-Fi에서만 자동 다운로드",
+    "Wait for Wi-Fi instead of using mobile data", "모바일 데이터를 쓰지 않고 Wi-Fi를 기다림",
     "Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays", "Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays",
     "Soulseek account", "Soulseek account",
     "Lossless downloads", "Lossless downloads",

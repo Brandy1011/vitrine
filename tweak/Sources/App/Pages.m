@@ -266,6 +266,7 @@ UIViewController *SGPlayerSettingsPage(void) {
     SGModSection *lossless = SGNotedSection(@"Lossless", @[
         files,
         SGSwitchRow(@"Auto-download lossless", @"Fetch FLAC from KuGou, Kuwo, Migu, Bandcamp, then Soulseek, as it plays", SGKeySoulseekAutoDownload),
+        SGSwitchRow(@"Auto-download on Wi-Fi only", @"Wait for Wi-Fi instead of using mobile data", SGKeySoulseekAutoDownloadWifiOnly),
         SGIndexedPageRow(@"Soulseek account", ^UIViewController *{ return [SLSoulseekAccountPage new]; }),
         SGIndexedPageRow(@"Lossless downloads", ^UIViewController *{ return [SLDownloadsPage new]; }),
     ], @"Put FLAC or ALAC files in Files › Spotify › Lossless.");
