@@ -25,7 +25,22 @@ static NSString *folded(NSString *text) {
     NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     if (![trimmed canBeConvertedToEncoding:NSASCIIStringEncoding])
         trimmed = [trimmed stringByApplyingTransform:@"Hant-Hans" reverse:NO] ?: trimmed;
-    return [trimmed stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
+    // A bracketed suffix on either side (光年之外 (电影《太空旅客》主题曲) against 光年之外.flac)
+    // does not name another song for this lookup: the length check and the anchor's audio
+    // match still decide, so a wrong version only fails to anchor.
+    static NSRegularExpression *suffix;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        suffix = [NSRegularExpression regularExpressionWithPattern:@"\\s*[\\(\\[（【][^\\)\\]）】]*[\\)\\]）】]\\s*$" options:0 error:nil];
+    });
+    NSString *stripped = trimmed;
+    while (YES) {
+        NSString *next = [suffix stringByReplacingMatchesInString:stripped options:0
+            range:NSMakeRange(0, stripped.length) withTemplate:@""];
+        if ([next isEqualToString:stripped] || !next.length) break;
+        stripped = next;
+    }
+    return [stripped stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
 }
 
 // A file's title tag, length and whether the engine can play it, read once per file and kept by name and modification
