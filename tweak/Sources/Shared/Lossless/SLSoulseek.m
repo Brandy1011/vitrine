@@ -894,7 +894,9 @@ static NSTimeInterval slNow(void) {
     if (mine) p.transferring = YES;
     [_lock unlock];
     if (!mine) return;
-
+    // Every exit below clears transferring, so download: can wait for this thread
+    // before removing the pending entry and its .part file.
+    @try {
     NSMutableData *offset = [NSMutableData data];
     slPut64(offset, 0);
     if (!slSendAll(fd, offset)) { [self finish:user state:3 reason:@"The transfer connection dropped."]; return; }
@@ -916,7 +918,7 @@ static NSTimeInterval slNow(void) {
     NSMutableData *buffer = [NSMutableData dataWithLength:kChunk];
     NSString *failure = nil;
     while (received < expected) {
-        if ([self stopped]) { failure = @"已取消。"; break; }
+        if ([self stopped] || p.state >= 2) { failure = @"已取消。"; break; }
         size_t want = (size_t)MIN((uint64_t)kChunk, expected - received);
         ssize_t count = recv(fd, buffer.mutableBytes, want, 0);
         if (count > 0) {
@@ -954,6 +956,11 @@ static NSTimeInterval slNow(void) {
     } else {
         [self reportFraction:1.0];
         [self finish:user state:2 reason:nil];
+    }
+    } @finally {
+        [_lock lock];
+        p.transferring = NO;
+        [_lock unlock];
     }
 }
 
@@ -1009,6 +1016,22 @@ static NSTimeInterval slNow(void) {
             close(fd);
         }
     }
+    // The P connection can drop while the F thread still writes the .part file:
+    // fail the pending entry and wait for that thread, instead of deleting the
+    // file under it and letting it move a stale download in on the next song.
+    [_lock lock];
+    BOOL transferring = p.transferring;
+    [_lock unlock];
+    if (transferring && p.state < 2) {
+        [self finish:result.username state:3 reason:failure ?: @"传输连接失败。"];
+        for (int i = 0; i < 30; i++) {
+            [_lock lock];
+            transferring = p.transferring;
+            [_lock unlock];
+            if (!transferring) break;
+            [NSThread sleepForTimeInterval:0.1];
+        }
+    }
     [_lock lock];
     int state = p.state;
     NSString *reason = p.reason;
@@ -1031,6 +1054,14 @@ static NSTimeInterval slNow(void) {
     int fd = _server;
     _server = -1;
     if (fd >= 0) { shutdown(fd, SHUT_RDWR); close(fd); }
+    // A failed search can hold thousands of results; drop them now instead of
+    // keeping them alive into the next song's search.
+    [_lock lock];
+    [_results removeAllObjects];
+    [_addresses removeAllObjects];
+    [_waiters removeAllObjects];
+    _searching = NO;
+    [_lock unlock];
 }
 
 @end

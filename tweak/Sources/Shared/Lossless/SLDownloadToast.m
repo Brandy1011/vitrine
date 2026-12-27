@@ -224,7 +224,7 @@ static NSString *slDuration(double seconds) {
 }
 
 - (void)finishWithTitle:(NSString *)title message:(NSString *)message failed:(BOOL)failed tap:(void (^)(void))tap {
-    if (_gone || !_view) return;
+    if (_gone || _finished || !_view) return;
     _finished = YES;
     _tap = [tap copy];
     _view.title.text = title;
@@ -278,10 +278,17 @@ static NSString *slDuration(double seconds) {
     if (_gone) return;
     _gone = YES;
     [_timer invalidate];
+    _timer = nil;
+    _tap = nil;
+    self.operation = nil;
     if (sg_current == self) sg_current = nil;
     SLToastView *view = _view;
     if (!view) return;
-    void (^remove)(void) = ^{ [view removeFromSuperview]; };
+    // The card's button and gestures target the toast without retaining it, and
+    // sg_current may have been its last strong reference: keep it alive until
+    // the view is off screen, and take no touches meanwhile.
+    view.userInteractionEnabled = NO;
+    void (^remove)(void) = ^{ [view removeFromSuperview]; (void)self; };
     if (!animated) { remove(); return; }
     [UIView animateWithDuration:0.35 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
         view.transform = CGAffineTransformMakeTranslation(0, -(view.frame.size.height + 80));

@@ -91,6 +91,13 @@
                     }
                     if (path) [toast finishWithTitle:SGL(@"Download lossless") message:path.lastPathComponent failed:NO tap:^{ SLOpenDownloads(); }];
                     else [toast finishWithTitle:SGL(@"Download lossless") message:error ?: @"" failed:YES tap:nil];
+                    // The user may have skipped to the next song while this ran: it was
+                    // turned away by _busy and no state change will come for it, so
+                    // look at what is playing now. Attempted tracks return at once,
+                    // so a failure never retries itself.
+                    SPTPlayerState *now = SGPlayerState();
+                    if (now && ![SGURIString(now.track.URI) isEqualToString:uri])
+                        [self playerStateDidChange:now];
                 });
             if (!toast.operation) self->_busy = NO;
         });

@@ -66,7 +66,7 @@ static NSData *http(NSString *method, NSString *url, NSDictionary<NSString *, NS
     NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     cfg.timeoutIntervalForRequest = 25;
     NSURLSession *session = [NSURLSession sessionWithConfiguration:cfg];
-    [[session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+    NSURLSessionDataTask *task = [session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         if (!err) {
             result = data;
             if ([resp isKindOfClass:NSHTTPURLResponse.class]) {
@@ -75,8 +75,14 @@ static NSData *http(NSString *method, NSString *url, NSDictionary<NSString *, NS
             }
         }
         dispatch_semaphore_signal(sem);
-    }] resume];
-    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_SEC));
+    }];
+    [task resume];
+    if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_SEC)) != 0) {
+        // Do not return while the completion can still write result/status: cancel and
+        // wait for it, so a late answer never lands in the next source's turn.
+        [task cancel];
+        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    }
     [session invalidateAndCancel];
     if (statusOut) *statusOut = status;
     if (headersOut) *headersOut = respHeaders;
@@ -166,12 +172,17 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
 @end
 
 @implementation SLChainOperation {
-    dispatch_semaphore_t _downloadSem;
-    NSString *_sourceLabel;
-    BOOL _downloadOK;
+    NSTimeInterval _lastProgressReport;
 }
 
 - (void)report:(SLDownloadPhase)phase fraction:(double)fraction source:(NSString *)source {
+    // Transfer progress can fire per chunk; unthrottled it floods the main queue with
+    // toast layout work and the next song stutters or watchdog-kills the app.
+    if (phase == SLProgressTransferring && fraction > 0 && fraction < 1) {
+        NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
+        if (now - _lastProgressReport < 0.25) return;
+        _lastProgressReport = now;
+    }
     NSArray *blocks;
     @synchronized (self) { blocks = [self.progressBlocks copy]; }
     if (!blocks.count && self.progress) blocks = @[self.progress];
@@ -185,7 +196,6 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
     NSString *dest = destinationFor(self.title);
     NSString *part = [dest stringByAppendingPathExtension:@"part"];
     [NSFileManager.defaultManager removeItemAtPath:part error:nil];
-    _sourceLabel = source;
     SGLog(@"lossless chain: %@ downloading %@ ", source, self.title);
     [self report:SLProgressTransferring fraction:0 source:source];
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
@@ -193,20 +203,26 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
     req.timeoutInterval = 60;
     [req setValue:kAgent forHTTPHeaderField:@"User-Agent"];
     for (NSString *k in headers) [req setValue:headers[k] forHTTPHeaderField:k];
-    _downloadSem = dispatch_semaphore_create(0);
-    _downloadOK = NO;
+    // State rides on the task, not the operation: a late delegate callback from a
+    // failed source must not signal or mark the next source's download.
+    NSMutableDictionary *state = [@{@"part": part, @"source": source ?: @"",
+                                    @"sem": dispatch_semaphore_create(0), @"ok": @NO} mutableCopy];
     NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     cfg.timeoutIntervalForResource = 600;
     NSURLSession *session = [NSURLSession sessionWithConfiguration:cfg delegate:self delegateQueue:nil];
     NSURLSessionDownloadTask *task = [session downloadTaskWithRequest:req];
-    // Stash where the finished file goes; the delegate moves it there.
-    objc_setAssociatedObject(task, "slPart", part, OBJC_ASSOCIATION_COPY);
+    objc_setAssociatedObject(task, "slState", state, OBJC_ASSOCIATION_RETAIN);
     [task resume];
-    while (dispatch_semaphore_wait(_downloadSem, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) != 0) {
-        if (self.isCancelled) { [task cancel]; break; }
+    dispatch_semaphore_t sem = state[@"sem"];
+    while (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) != 0) {
+        if (self.isCancelled) {
+            [task cancel];
+            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+            break;
+        }
     }
     [session invalidateAndCancel];
-    if (!_downloadOK) {
+    if (![state[@"ok"] boolValue] || self.isCancelled) {
         [NSFileManager.defaultManager removeItemAtPath:part error:nil];
         return nil;
     }
@@ -226,22 +242,26 @@ static BOOL verifyFLAC(NSString *path, double duration, NSString **infoOut) {
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
     didWriteData:(int64_t)written totalBytesWritten:(int64_t)total totalBytesExpectedToWrite:(int64_t)expected {
     @try {
-        if (expected > 0) [self report:SLProgressTransferring fraction:(double)total / expected source:_sourceLabel];
+        NSDictionary *state = objc_getAssociatedObject(task, "slState");
+        if (expected > 0) [self report:SLProgressTransferring fraction:(double)total / expected source:state[@"source"]];
     } @catch (NSException *e) { SGLog(@"lossless chain: progress threw %@", e.name); }
 }
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
     didFinishDownloadingToURL:(NSURL *)location {
-    NSString *part = nil;
-    @try { part = objc_getAssociatedObject(task, "slPart"); } @catch (NSException *e) { part = nil; }
+    NSMutableDictionary *state = nil;
+    @try { state = objc_getAssociatedObject(task, "slState"); } @catch (NSException *e) { state = nil; }
+    NSString *part = state[@"part"];
     NSInteger status = [task.response isKindOfClass:NSHTTPURLResponse.class]
         ? ((NSHTTPURLResponse *)task.response).statusCode : 0;
     if (status >= 200 && status < 300 && part)
-        _downloadOK = [NSFileManager.defaultManager moveItemAtURL:location
-            toURL:[NSURL fileURLWithPath:part] error:nil];
+        state[@"ok"] = @([NSFileManager.defaultManager moveItemAtURL:location
+            toURL:[NSURL fileURLWithPath:part] error:nil]);
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
-    if (error) _downloadOK = NO;
-    dispatch_semaphore_signal(_downloadSem);
+    NSMutableDictionary *state = objc_getAssociatedObject(task, "slState");
+    if (error) state[@"ok"] = @NO;
+    dispatch_semaphore_t sem = state[@"sem"];
+    if (sem) dispatch_semaphore_signal(sem);
 }
 
 #pragma mark KuGou
@@ -794,7 +814,11 @@ NSOperation *SLDownloadLosslessChain(NSString *title, NSString *artist, double d
         [lock lock];
         if (running[key] == finished) [running removeObjectForKey:key];
         NSArray *completions;
-        @synchronized (finished) { completions = [finished.completions copy]; }
+        @synchronized (finished) {
+            completions = [finished.completions copy];
+            [finished.completions removeAllObjects];
+            [finished.progressBlocks removeAllObjects];
+        }
         [lock unlock];
         NSURL *result = finished.result;
         NSString *failure = finished.failure;
