@@ -180,10 +180,10 @@ static void checkNames(void) {
     CHECK([SGRPlayerQualityNow() isEqual:sg_losslessLabel]);
     CHECK([SGRPlayerQualityDisplay() isEqual:sg_losslessLabel]);   // anchored: no output rate appended
     sg_losslessLabel = nil;
-    // A stream tier gains the decoded output's real rate; none or nonsense, and the tier stands alone.
-    CHECK([SGRQualityDisplayName(@"Very High", 44100) isEqual:@"Very High · 44.1kHz"]);
-    CHECK([SGRQualityDisplayName(@"Very High", 48000) isEqual:@"Very High · 48kHz"]);
-    CHECK([SGRQualityDisplayName(@"Lossless", 96000) isEqual:@"Lossless · 96kHz"]);
+    // A stream tier gains the decoded output's real rate, named 输出 so it is not the song's rate; none or nonsense, and the tier stands alone.
+    CHECK([SGRQualityDisplayName(@"Very High", 44100) isEqual:@"Very High · 输出44.1kHz"]);
+    CHECK([SGRQualityDisplayName(@"Very High", 48000) isEqual:@"Very High · 输出48kHz"]);
+    CHECK([SGRQualityDisplayName(@"Lossless", 96000) isEqual:@"Lossless · 输出96kHz"]);
     CHECK([SGRQualityDisplayName(@"High", 0) isEqual:@"High"]);
     CHECK([SGRQualityDisplayName(@"High", -1) isEqual:@"High"]);
     CHECK(!SGRQualityDisplayName(nil, 44100));
