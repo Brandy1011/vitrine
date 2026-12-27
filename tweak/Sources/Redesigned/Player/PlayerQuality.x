@@ -7,6 +7,7 @@
 // Tree (trees/clean/player/01.txt): DurationElementUnit's view holds the two time labels PlayerControls.x names.
 // The AI DJ's player has its own unit and shows none.
 #import <objc/message.h>
+#import <AVFoundation/AVFoundation.h>
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Shared/Lossless/SGLossless.h"
@@ -128,6 +129,13 @@ NSString *SGRPlayerQualityNow(void) {
     if (![quality respondsToSelector:level] || ![quality respondsToSelector:name]) return nil;
     NSUInteger value = ((NSUInteger (*)(id, SEL))objc_msgSend)(quality, level);
     return SGRQualityName(((id (*)(id, SEL, NSUInteger))objc_msgSend)(quality, name, value));
+}
+
+NSString *SGRPlayerQualityDisplay(void) {
+    NSString *name = SGRPlayerQualityNow();
+    // Anchored, the label already carries the file's format; only a stream tier gains the output rate.
+    if (!name || SGLosslessPlaying()) return name;
+    return SGRQualityDisplayName(SGL(name), AVAudioSession.sharedInstance.sampleRate);
 }
 
 static NSInteger sg_next = -1;   // the setting to come, -1 for none
@@ -261,7 +269,7 @@ static void showQuality(void) {
     if (!host) return;
     SGRQualityChip *chip = objc_getAssociatedObject(host, &kChipKey);
     if (chip.menuUp) return;   // the menu hangs on it
-    NSString *name = SGHidden(SGRKeyPlayerQuality) ? SGRPlayerQualityNow() : nil;
+    NSString *name = SGHidden(SGRKeyPlayerQuality) ? SGRPlayerQualityDisplay() : nil;
     UILabel *taken = (UILabel *)SGRFindByIdentifier(host, @"now-playing-time-take-label-internal", &kTakenKey);
     UILabel *remaining = (UILabel *)SGRFindByIdentifier(host, @"now-playing-time-remaning-label-internal", &kRemainingKey);
     if (!name || ![taken isKindOfClass:UILabel.class] || ![remaining isKindOfClass:UILabel.class]) {

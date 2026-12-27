@@ -11,5 +11,5 @@ for f in PlayerQuality PlayerQualityMenu PlayerChorusBar; do
 done
 xcrun -sdk macosx clang -target arm64-apple-ios17.0-macabi -isysroot "$SDK" -iframework "$SDK/System/iOSSupport/System/Library/Frameworks" -fobjc-arc -g -Wall -I"$SRC" -I"$SRC/Redesigned/Player" -DSG_VERSION=\"0.0.0\" \
     "$HERE/check.m" "$HERE"/build/Player*.m "$SRC/Redesigned/Kit/SGRRestyle.m" "$SRC/Core/SGViewTree.m" \
-    -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Foundation -framework Network -o "$HERE/build/player-quality-check"
+    -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Foundation -framework Network -framework AVFoundation -o "$HERE/build/player-quality-check"
 "$HERE/build/player-quality-check"

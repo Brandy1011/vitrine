@@ -211,7 +211,7 @@ static void skip(CGContextRef context, CGFloat x, CGFloat y, int way) {
 
 // The quality Spotify reports for the file playing, and nothing while it reports none.
 - (void)showQuality {
-    NSString *name = SGRPlayerQualityNow(), *text = name ? SGL(name).uppercaseString : nil;
+    NSString *name = SGRPlayerQualityDisplay(), *text = name ? SGL(name).uppercaseString : nil;
     _quality.hidden = !text;
     if (!text) return;
     _quality.accessibilityValue = SGL(name);

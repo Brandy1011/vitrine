@@ -178,7 +178,15 @@ static void checkNames(void) {
     // Anchored, the chip names the file's real depth/rate; not anchored, Spotify's level shows.
     sg_losslessLabel = @"无损 FLAC 24bit/96kHz";
     CHECK([SGRPlayerQualityNow() isEqual:sg_losslessLabel]);
+    CHECK([SGRPlayerQualityDisplay() isEqual:sg_losslessLabel]);   // anchored: no output rate appended
     sg_losslessLabel = nil;
+    // A stream tier gains the decoded output's real rate; none or nonsense, and the tier stands alone.
+    CHECK([SGRQualityDisplayName(@"Very High", 44100) isEqual:@"Very High · 44.1kHz"]);
+    CHECK([SGRQualityDisplayName(@"Very High", 48000) isEqual:@"Very High · 48kHz"]);
+    CHECK([SGRQualityDisplayName(@"Lossless", 96000) isEqual:@"Lossless · 96kHz"]);
+    CHECK([SGRQualityDisplayName(@"High", 0) isEqual:@"High"]);
+    CHECK([SGRQualityDisplayName(@"High", -1) isEqual:@"High"]);
+    CHECK(!SGRQualityDisplayName(nil, 44100));
 }
 
 static void checkMenu(void) {

@@ -17,6 +17,20 @@ static inline NSString *SGRQualityName(NSString *level) {
 // That label for the file playing now, not translated; nil while nothing tells. Whatever the switch says. Main thread.
 NSString *SGRPlayerQualityNow(void);
 
+// Brandy: the chip's text. Spotify tells no stream rate, so after the tier stands the decoded output's
+// real sample rate ("Very High · 44.1kHz"); no rate, or an anchored local file (its label already names
+// the file's own format), and the name stands alone. Pure, so the harness can check the formatting.
+static inline NSString *SGRQualityDisplayName(NSString *name, double outputRate) {
+    if (!name.length || !(outputRate >= 8000 && outputRate <= 384000)) return name;
+    double khz = outputRate / 1000;
+    NSString *rate = khz == (double)(NSInteger)khz ? [NSString stringWithFormat:@"%ldkHz", (long)khz]
+                                                   : [NSString stringWithFormat:@"%.1fkHz", khz];
+    return [NSString stringWithFormat:@"%@ · %@", name, rate];
+}
+
+// SGRPlayerQualityNow for display, with the output rate after a stream tier. Main thread.
+NSString *SGRPlayerQualityDisplay(void);
+
 // Spotify's streaming quality setting, as its page stores it (seen on 9.1.90 and 9.2.10): 0 automatic, then the levels
 // of the file playing from low on. nil for a number that nothing is known of.
 static inline NSString *SGRQualitySettingName(NSInteger setting) {
