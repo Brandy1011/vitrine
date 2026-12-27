@@ -378,7 +378,7 @@ static UIMenu *lyricsTimingItem(UIView *more, UIContextMenuInteraction *hold) {
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
     for (NSNumber *step in @[@-100, @100, @-500, @500]) {
         NSInteger ms = step.integerValue;
-        NSString *title = [NSString stringWithFormat:SGL(ms < 0 ? @"Earlier %.1f s" : @"Later %.1f s"), labs(ms) / 1000.0];
+        NSString *title = [NSString stringWithFormat:@"%@ %.1f s", SGL(ms < 0 ? @"Earlier" : @"Later"), labs(ms) / 1000.0];
         UIAction *action = [UIAction actionWithTitle:title image:symbol(ms < 0 ? @"backward" : @"forward") identifier:nil
                                              handler:^(__unused UIAction *selected) { change(SGLyricsTrackOffsetMs(track) + ms); }];
         action.attributes = UIMenuElementAttributesKeepsMenuPresented;
@@ -388,7 +388,7 @@ static UIMenu *lyricsTimingItem(UIView *more, UIContextMenuInteraction *hold) {
                                         handler:^(__unused UIAction *selected) { change(0); }];
     reset.attributes = UIMenuElementAttributesKeepsMenuPresented | (SGLyricsTrackOffsetMs(track) ? 0 : UIMenuElementAttributesDisabled);
     [actions addObject:reset];
-    UIMenu *menu = [UIMenu menuWithTitle:SGL(@"Lyrics timing") image:symbol(@"timer") identifier:kTimingMenu options:0 children:actions];
+    UIMenu *menu = [UIMenu menuWithTitle:SGL(@"Lyrics Timing") image:symbol(@"timer") identifier:kTimingMenu options:0 children:actions];
     menu.subtitle = offsetText(SGLyricsTrackOffsetMs(track));
     return menu;
 }
