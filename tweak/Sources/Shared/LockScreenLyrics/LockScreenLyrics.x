@@ -15,6 +15,7 @@
 #import "Core/SGCore.h"
 #import "LockScreenLyrics.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/LyricsSources/SGLyricsSimplify.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Headers/SPTPlayer.h"
 #import "Shared/Haptics/SGHapticRelay.h"
@@ -122,7 +123,7 @@ static NSString *lineFor(NSDictionary *info, double elapsed, NSTimeInterval *wai
     static NSString *apart;
     static int looks;
     NSString *title = info[MPMediaItemPropertyTitle];
-    if (![state.track.trackTitle isEqualToString:title]) {
+    if (!SGLyricsTitlesMatch(state.track.trackTitle, title)) {
         if (!(apart == title || [apart isEqualToString:title])) {
             apart = title;
             looks = 0;

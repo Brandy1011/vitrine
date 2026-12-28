@@ -21,6 +21,7 @@
 #import "Shared/Player/SpeedPitch.h"
 #import "Headers/SPTPlayer.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/LyricsSources/SGLyricsSimplify.h"
 #import "Shared/HeadGestures/HeadGestures.h"
 #import "Shared/Sing/Sing.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
@@ -313,7 +314,7 @@ static void readArtwork(SPTPlayerState *state) {
     }
     if (!key) return;
     NSDictionary *info = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo;
-    if (![info[MPMediaItemPropertyTitle] isEqual:state.track.trackTitle]) return;
+    if (!SGLyricsTitlesMatch(info[MPMediaItemPropertyTitle], state.track.trackTitle)) return;
     MPMediaItemArtwork *artwork = info[MPMediaItemPropertyArtwork];
     if ([key isEqualToString:sg_artTrack] && artwork == sg_artObject) return;
     sg_artObject = artwork;

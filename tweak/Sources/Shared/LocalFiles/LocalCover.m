@@ -10,6 +10,7 @@
 #import "Core/SGLRU.h"
 #import "Headers/SPTPlayer.h"
 #import "Shared/Player/PlayerState.h"
+#import "Shared/LyricsSources/SGLyricsSimplify.h"
 #import "LocalFiles.h"
 
 static const NSUInteger kKept = 8;
@@ -55,7 +56,9 @@ static UIImage *fromMetadata(NSDictionary *metadata) {
 // Case, diacritics and width ignored; a side with no value agrees with anything.
 static BOOL agrees(id mine, id theirs) {
     if (![mine isKindOfClass:NSString.class] || ![theirs isKindOfClass:NSString.class] || ![mine length] || ![theirs length]) return YES;
-    return [mine compare:theirs options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch] == NSOrderedSame;
+    if ([mine compare:theirs options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch] == NSOrderedSame) return YES;
+    // The now playing side may be the Simplified display form of the track's own title or artist.
+    return SGLyricsTitlesMatch(mine, theirs);
 }
 
 static UIImage *fromNowPlaying(SPTPlayerTrack *track) {

@@ -791,3 +791,10 @@ NSString *SGLyricsSimplified(NSString *text) {
     SGLyricsAppendRun(&out, text, runStart, length);
     return out;
 }
+
+BOOL SGLyricsTitlesMatch(NSString *a, NSString *b) {
+    if (a == b) return YES;
+    if (!a.length || !b.length) return NO;
+    if ([a isEqualToString:b]) return YES;
+    return [SGLyricsSimplified(a) isEqualToString:SGLyricsSimplified(b)];
+}

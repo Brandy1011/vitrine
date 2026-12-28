@@ -13,6 +13,7 @@
 #import "Core/SGCore.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/LyricsSources/SGLyricsSimplify.h"
 #import "Shared/Lyrics/KaraokeLines.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/Player/PlayerEvents.h"
@@ -400,7 +401,7 @@ static SGLyricsPiPScene *message(NSString *title, NSString *artist, NSString *no
 - (void)findCover:(SPTPlayerTrack *)track {
     NSDictionary *info = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo;
     MPMediaItemArtwork *artwork = info[MPMediaItemPropertyArtwork];
-    if (track.trackTitle && [info[MPMediaItemPropertyTitle] isEqual:track.trackTitle] && [artwork isKindOfClass:MPMediaItemArtwork.class]) {
+    if (track.trackTitle && SGLyricsTitlesMatch(info[MPMediaItemPropertyTitle], track.trackTitle) && [artwork isKindOfClass:MPMediaItemArtwork.class]) {
         _cover = [artwork imageWithSize:CGSizeMake(600, 600)];
         _changed = YES;
     }

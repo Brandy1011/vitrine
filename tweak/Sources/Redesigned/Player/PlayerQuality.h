@@ -18,7 +18,7 @@ static inline NSString *SGRQualityName(NSString *level) {
 NSString *SGRPlayerQualityNow(void);
 
 // Brandy: the chip's text. Spotify tells no stream rate, so after the tier stands the decoded output's
-// real sample rate, named as output so it is not read as the song's own ("超高 · 输出44.1kHz"); no rate,
+// real sample rate, named as decoded output and not the song's own ("高·解码输出48kHz（非歌曲采样率）"); no rate,
 // or an anchored local file (its label already names the file's own format), and the name stands alone.
 // Pure, so the harness can check the formatting.
 static inline NSString *SGRQualityDisplayName(NSString *name, double outputRate) {
@@ -26,7 +26,7 @@ static inline NSString *SGRQualityDisplayName(NSString *name, double outputRate)
     double khz = outputRate / 1000;
     NSString *rate = khz == (double)(NSInteger)khz ? [NSString stringWithFormat:@"%ldkHz", (long)khz]
                                                    : [NSString stringWithFormat:@"%.1fkHz", khz];
-    return [NSString stringWithFormat:@"%@ · 输出%@", name, rate];
+    return [NSString stringWithFormat:@"%@·解码输出%@（非歌曲采样率）", name, rate];
 }
 
 // SGRPlayerQualityNow for display, with the output rate after a stream tier. Main thread.

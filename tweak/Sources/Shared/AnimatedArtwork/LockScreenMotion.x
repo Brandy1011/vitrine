@@ -27,6 +27,7 @@
 #import "Shared/LockScreenLyrics/LockScreenLyrics.h"
 #import "Shared/LockScreenLyrics/SGLyricsClip.h"
 #import "Shared/Player/NowPlayingExtras.h"
+#import "Shared/LyricsSources/SGLyricsSimplify.h"
 #import "Shared/Player/PlayerState.h"
 
 // How far a clip's width over height may be from its key's and still be taken as it is.
@@ -189,7 +190,7 @@ static void offer(SGLockClip *clip) {
     }
     NSString *from = clip == sg_shown ? @"the last song's too" : clip == sg_ready ? @"made ready ahead" : @"not ready ahead";
     // Whether the song's info was out before its clip, or takes it along.
-    BOOL out = [MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo[MPMediaItemPropertyTitle] isEqual:sg_title];
+    BOOL out = SGLyricsTitlesMatch(MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo[MPMediaItemPropertyTitle], sg_title);
     setShown(clip);
     SGNowPlayingSetExtras(@"motion", @{clip.key: clip.artwork}, sg_title);
     SGLog(@"lock motion: %@ handed over %.0f ms after the song changed, %@, %@, as %@%@", clip.shaped.lastPathComponent,

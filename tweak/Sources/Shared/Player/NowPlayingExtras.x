@@ -13,6 +13,7 @@
 #import "Core/SGCore.h"
 #import "Shared/Haptics/Haptics.h"
 #import "Shared/Player/NowPlayingExtras.h"
+#import "Shared/LyricsSources/SGLyricsSimplify.h"
 
 // Read on whatever thread Spotify sets the info from, written on the main one.
 static NSObject *sg_lock;
@@ -68,12 +69,12 @@ void SGNowPlayingSetExtras(NSString *owner, NSDictionary *extras, NSString *titl
     @synchronized (sg_lock) {
         old = sg_extras[owner];
         // The info is still the last song's: it keeps what it has, and Spotify's next one gets these.
-        if (title && ![shown isEqual:title]) {
-            if ([shown isEqual:sg_titles[owner]]) {
+        if (title && !SGLyricsTitlesMatch(shown, title)) {
+            if (SGLyricsTitlesMatch(shown, sg_titles[owner])) {
                 sg_left[owner] = old;
                 sg_leftTitles[owner] = shown;
             }
-            early = [shown isEqual:sg_leftTitles[owner]];
+            early = SGLyricsTitlesMatch(shown, sg_leftTitles[owner]);
         }
         if (!early && sg_left[owner]) {
             old = sg_left[owner];
@@ -137,7 +138,7 @@ UIImage *SGNowPlayingCover(NSString *title, NSString **mark) {
     static NSString *coverMark;
     NSDictionary *info = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo;
     MPMediaItemArtwork *artwork = info[MPMediaItemPropertyArtwork];
-    if (![info[MPMediaItemPropertyTitle] isEqual:title] || ![artwork isKindOfClass:MPMediaItemArtwork.class]) return nil;
+    if (!SGLyricsTitlesMatch(info[MPMediaItemPropertyTitle], title) || ![artwork isKindOfClass:MPMediaItemArtwork.class]) return nil;
     if (artwork != read) {
         UIImage *image = [artwork imageWithSize:CGSizeMake(600, 600)];
         if (!image.CGImage) return nil;
@@ -177,7 +178,7 @@ static BOOL coverMoved(NSDictionary *info) {
         id title = info[MPMediaItemPropertyTitle];
         for (NSString *owner in sg_left.allKeys) {
             NSDictionary *left = sg_left[owner];
-            if ([title isEqual:sg_leftTitles[owner]]) {
+            if (SGLyricsTitlesMatch(title, sg_leftTitles[owner])) {
                 if (!added) added = [NSMutableDictionary dictionary];
                 [added addEntriesFromDictionary:left];
                 continue;
@@ -193,7 +194,7 @@ static BOOL coverMoved(NSDictionary *info) {
             [sg_leftTitles removeObjectForKey:owner];
         }
         for (NSString *owner in sg_extras) {
-            if (![title isEqual:sg_titles[owner]]) continue;
+            if (!SGLyricsTitlesMatch(title, sg_titles[owner])) continue;
             if (!added) added = [NSMutableDictionary dictionary];
             [added addEntriesFromDictionary:sg_extras[owner]];
         }

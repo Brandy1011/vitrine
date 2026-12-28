@@ -9,3 +9,8 @@
 // are, and text that needs no conversion comes back unchanged -- the same
 // object, with nothing allocated -- so callers may run every line through it.
 NSString *SGLyricsSimplified(NSString *text);
+
+// Whether two titles are the same song's, allowing one side to be the Simplified display form of the
+// other (the now playing info the system holds is Simplified; the player's own title is not). nil
+// matches only nil.
+BOOL SGLyricsTitlesMatch(NSString *a, NSString *b);
