@@ -679,6 +679,7 @@ const char *const SGLanguage_zh_Hans[] = {
     "Keeps Karaoke going when iOS is low on memory, which may then close Spotify", "在 iOS 内存不足时让 Karaoke 继续运行，但 Spotify 可能因此被关闭",
     "Keeps the vibrations going on the lock screen and in other apps, where iOS stops Spotify's own. The mod tells iOS which recording is playing, by its ISRC code from Apple Music's catalog (no sound leaves the phone), and iOS's own Music Haptics, the one Apple Music uses, plays Apple's haptic track for it.\n\nIt needs Settings > Accessibility > Music Haptics on, and only songs Apple has a haptic track for vibrate. While Spotify is open, Music Haptics above plays the others, if it is on.", "让振动在锁定屏幕和其他 App 中继续，因为 iOS 会停止 Spotify 自己的振动。本模组会告诉 iOS 正在播放哪段录音，依据是 Apple Music 曲库中的 ISRC 代码（不会有声音离开手机），然后由 iOS 自带的“音乐触感”（Apple Music 使用的那个）播放 Apple 为它制作的触感轨道。\n\n这需要开启“设置”>“辅助功能”>“音乐触感”，而且只有 Apple 提供了触感轨道的歌曲才会振动。Spotify 打开时，如果上方的“音乐触感”已开启，它会播放其他歌曲的触感。",
     "KuGou", "KuGou",
+    "KuWo", "酷我音乐",
     "L %ld", "左 %ld",
     "Labs", "实验室",
     "Landscape app", "横屏应用",

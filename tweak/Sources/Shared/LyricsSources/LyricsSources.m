@@ -296,6 +296,7 @@ NSArray<SGLyricsProvider *> *SGLyricsAllProviders(void) {
             make(@"qishui", @"Qishui Music", @"Word timing, Chinese catalog", @[@"qishui.com", @"douyin.com"], SGQishuiAsk),
             make(@"qqmusic", @"QQ Music", @"Word timing, Chinese catalog", @[@"y.qq.com"], SGQQMusicAsk),
             make(@"kugou", @"KuGou", @"Word timing, Chinese catalog", @[@"kugou.com"], SGKuGouAsk),
+            make(@"kuwo", @"KuWo", @"Line timing, Chinese catalog", @[@"kuwo.cn"], SGKuWoAsk),
             make(@"petitlyrics", @"PetitLyrics", @"Line timing or untimed, Japanese catalog", @[@"petitlyrics.com"], SGPetitLyricsAsk),
             make(SGImportedLRCKey, @"Imported lyrics", @"Your own .lrc and .ttml files", @[], SGImportedLRCAsk),
             make(@"genius", @"Genius", @"Untimed, when no other has lyrics", @[@"genius.com"], SGGeniusAsk),
@@ -327,7 +328,7 @@ static NSArray<NSString *> *fromLegacyKeys(void) {
 // is; a source new to it joins only where they put it on the Lyrics page.
 // Spicy Lyrics passes straight on without its key.
 static NSArray<NSString *> *defaultOrder(void) {
-    return @[SGImportedLRCKey, @"qishui", @"qqmusic", @"netease", @"kugou", SGSpicyLyricsKey, @"binilyrics", @"amll", @"musixmatch", @"unison", @"lrclib", @"petitlyrics", @"genius"];
+    return @[SGImportedLRCKey, @"qishui", @"netease", @"kugou", @"kuwo", @"qqmusic", SGSpicyLyricsKey, @"binilyrics", @"amll", @"musixmatch", @"unison", @"lrclib", @"petitlyrics", @"genius"];
 }
 
 NSArray<NSString *> *SGLyricsOrder(void) {

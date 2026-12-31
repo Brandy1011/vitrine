@@ -93,12 +93,8 @@ NSRange SGLyricsSungRange(NSArray<NSString *> *texts, NSString *title, NSString 
     return NSMakeRange(from, to - from);
 }
 
-SGLyricsResult *SGLyricsWithoutCredits(SGLyricsResult *result, NSString *title, NSString *artist, NSRange *kept) {
+static SGLyricsResult *cutToRange(SGLyricsResult *result, NSRange range) {
     NSArray<SGKaraokeLine *> *given = result.givenLines ?: result.karaokeLines;
-    NSMutableArray<NSString *> *said = [NSMutableArray array];
-    for (SGKaraokeLine *line in given) [said addObject:SGKaraokeLineText(line) ?: @""];
-    NSRange range = SGLyricsSungRange(said, title, artist);
-    if (kept) *kept = range;
     if (range.length == given.count) return result;
     if (!range.length) return nil;
     // Filled words are in as many lines as the source gave.
@@ -120,4 +116,26 @@ SGLyricsResult *SGLyricsWithoutCredits(SGLyricsResult *result, NSString *title, 
         result.fullTexts = texts;
     }
     return result;
+}
+
+SGLyricsResult *SGLyricsWithoutCredits(SGLyricsResult *result, NSString *title, NSString *artist, NSRange *kept) {
+    NSArray<SGKaraokeLine *> *given = result.givenLines ?: result.karaokeLines;
+    NSMutableArray<NSString *> *said = [NSMutableArray array];
+    for (SGKaraokeLine *line in given) [said addObject:SGKaraokeLineText(line) ?: @""];
+    NSRange range = SGLyricsSungRange(said, title, artist);
+    if (kept) *kept = range;
+    return cutToRange(result, range);
+}
+
+SGLyricsResult *SGLyricsWithoutLeadingRoles(SGLyricsResult *result, NSString *title, NSString *artist) {
+    result = SGLyricsWithoutCredits(result, title, artist, NULL);
+    if (!result) return nil;
+    NSArray<SGKaraokeLine *> *given = result.givenLines ?: result.karaokeLines;
+    NSUInteger from = 0;
+    while (from < given.count) {
+        NSString *text = SGKaraokeLineText(given[from]) ?: @"";
+        if (!isBlank(text) && !isRole(text) && !isNotice(text)) break;
+        from++;
+    }
+    return from ? cutToRange(result, NSMakeRange(from, given.count - from)) : result;
 }

@@ -223,6 +223,10 @@ void SGLyricsNoteRefusal(NSString *source);
 NSRange SGLyricsSungRange(NSArray<NSString *> *texts, NSString *title, NSString *artist);
 // The answer without them, nil when nothing else is left. The first line keeps its time. `kept`, when not NULL, is the lines left.
 SGLyricsResult *SGLyricsWithoutCredits(SGLyricsResult *result, NSString *title, NSString *artist, NSRange *kept);
+// The same, and every leading role line with it, a voice's ("演唱：…", "和声：…") included: QQ Music
+// opens its lyrics with the production credits, singer included, and none of them is sung. Lines
+// after the first sung one are never touched.
+SGLyricsResult *SGLyricsWithoutLeadingRoles(SGLyricsResult *result, NSString *title, NSString *artist);
 
 // SGTTML.m. Apple Music's TTML as timed lines, the voices already turned into alignments and each
 // line's translation and pronunciation added where the head has them; nil when the document holds no
@@ -271,6 +275,7 @@ extern SGLyricsAsk SGLrcLibCopiesAsk;
 extern SGLyricsAsk SGSpicyLyricsAsk;
 extern SGLyricsAsk SGQQMusicAsk;
 extern SGLyricsAsk SGKuGouAsk;
+extern SGLyricsAsk SGKuWoAsk;
 extern SGLyricsAsk SGQishuiAsk;
 // Traditional Chinese in a source's answer read as Simplified (SGLyricsSimplify.m), the words of
 // every line, its backing and pronunciation, its translation and Spotify's page texts alike, so
@@ -335,6 +340,8 @@ BOOL SGLyricsSameArtist(NSString *credited, NSString *artist);
 BOOL SGLyricsOtherScript(NSString *credited, NSString *artist);
 // What the two catalogs are asked as: a browser.
 #define SGLyricsBrowserAgent @"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+// KuWo.m. Its lyrics answer (data.lrclist) as a synced result, nil when it holds no timed line.
+SGLyricsResult *SGKuWoResult(id root);
 // KuGou.m. A download's base64 content as lines, nil when it is not KRC or holds no timed line.
 NSArray<SGKaraokeLine *> *SGKuGouLines(NSString *content);
 

@@ -10,8 +10,10 @@
 - NetEase's yrc and Musixmatch's richsync (`Musixmatch.m`), whose pieces `SGKaraokePieceLine` in
   `KaraokeTiming.m` runs together into words, as the Lyricsfile's are: which pieces join, and where each
   word and line ends;
-- the QQ Music and KuGou asks against made-up search replies: titles, singers and lengths that do not
-  fit are passed over, the closest KuGou lengths are tried first and at most three, and QQ's LRC is read.
+- the QQ Music, KuGou and KuWo asks against made-up search replies: titles, singers and lengths that do not
+  fit are passed over, the closest KuGou lengths are tried first and at most three, QQ's LRC is read
+  with its leading production credits (singer included) stripped and a role line among the sung
+  lines kept, and KuWo's lrclist is read as line timing past a refused answer.
 - which of LRCLIB's copies is taken (`LrcLib.m`), against a made-up server: a word timed one past the exact line timed one, in at
   most three requests, and none with another song's words;
 - titles (`SongMatch.m`) against made-up NetEase, BiniLyrics and Unison records: the artist's other song as long as

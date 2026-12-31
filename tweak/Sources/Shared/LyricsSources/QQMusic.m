@@ -193,12 +193,14 @@ static SGLyricsResult *wordResult(NSArray<SGKaraokeLine *> *lines) {
 
 // The recording's QRC, asked by its number with crypt and qrc on, as QQ's clients ask it. nil when
 // QQ has none for it or what came back will not decipher or read; the caller then serves the LRC.
-static void tryQRC(NSNumber *song, void (^done)(SGLyricsResult *result)) {
+static void tryQRC(NSNumber *song, SGLyricsQuery *query, void (^done)(SGLyricsResult *result)) {
     NSDictionary *body = @{@"comm": @{@"ct": @"19", @"cv": @"1859", @"uin": @"0"},
         kLyricRequest: @{@"module": @"music.musichallSong.PlayLyricInfo", @"method": @"GetPlayLyricInfo",
                          @"param": @{@"crypt": @1, @"qrc": @1, @"songID": song}}};
     SGLyricsPostJSON([NSURL URLWithString:kAPI], headers(), body, ^(id root) {
         SGLyricsResult *result = wordResult(qrcLines(qrcTextOf(dig(root, @[kLyricRequest, @"data", @"lyric"]))));
+        // The QRC opens with the production credits as timed lines, as the LRC does; both go.
+        if (result) result = SGLyricsWithoutLeadingRoles(result, query.title, query.artist);
         if (result) SGLog(@"qqmusic: song %@ gave %lu word timed lines", song, (unsigned long)result.karaokeLines.count);
         done(result);
     });
@@ -234,13 +236,13 @@ static void tryLyrics(NSArray<NSNumber *> *songs, NSUInteger index, SGLyricsQuer
             ? [[NSData alloc] initWithBase64EncodedString:lyric options:NSDataBase64DecodingIgnoreUnknownCharacters] : nil;
         NSString *lrc = decoded ? [[NSString alloc] initWithData:decoded encoding:NSUTF8StringEncoding] : nil;
         SGLyricsResult *result = SGLyricsLRCResult(lrc);
-        if (result) result = SGLyricsWithoutCredits(result, query.title, query.artist, NULL);
+        if (result) result = SGLyricsWithoutLeadingRoles(result, query.title, query.artist);
         SGLog(@"qqmusic: song %@ of %lds %@, %lu timed lines", song, (long)length, fits ? @"fits" : @"is passed over", (unsigned long)result.karaokeLines.count);
         if (!fits) {
             tryLyrics(songs, index + 1, query, done);
             return;
         }
-        tryQRC(song, ^(SGLyricsResult *wordTimed) {
+        tryQRC(song, query, ^(SGLyricsResult *wordTimed) {
             if (wordTimed) done(wordTimed);
             else if (result) done(result);
             else tryLyrics(songs, index + 1, query, done);

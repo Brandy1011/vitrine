@@ -1003,7 +1003,7 @@ int main(int argc, char **argv) {
 
         // QQ Music: the suggestions with the title and a singer are tried in order, one is taken when its details
         // give the track's length, and its LRC is read.
-        NSString *lrc = @"[ti:x]\n[ar:y]\n[00:01.00]第一行\n[00:03.50]第二行\n";
+        NSString *lrc = @"[ti:x]\n[ar:y]\n[00:00.10]制作人：某人\n[00:00.20]发行人：某公司\n[00:00.30]演唱：周杰伦\n[00:01.00]第一行\n[00:02.00]演唱：这一句是唱的\n[00:03.50]第二行\n";
         NSMutableArray *askedSongs = [NSMutableArray array], *terms = [NSMutableArray array];
         __block NSDictionary *asked = nil;
         __block NSArray *suggestions = @[
@@ -1028,7 +1028,7 @@ int main(int argc, char **argv) {
         got = nil;
         SGQQMusicAsk(query, ^(SGLyricsResult *result) { got = result; });
         CHECK([askedSongs isEqualToArray:(@[@2, @97773])] && [asked[@"qrc"] isEqual:@0] && [asked[@"crypt"] isEqual:@0]);
-        CHECK(got.synced && !got.wordTimed && got.karaokeLines.count == 2 && got.karaokeLines[1].start == 3500);
+        CHECK(got.synced && !got.wordTimed && got.karaokeLines.count == 3 && got.karaokeLines[2].start == 3500);
         query.seconds = 200;   // no recording that long: both are asked and passed over
         got = [SGLyricsResult new];
         [terms removeAllObjects];
@@ -1043,12 +1043,48 @@ int main(int argc, char **argv) {
         [askedSongs removeAllObjects];
         got = nil;
         SGQQMusicAsk(query, ^(SGLyricsResult *result) { got = result; });
-        CHECK([terms isEqualToArray:(@[@"修煉愛情 JJ Lin", @"修煉愛情"])] && [askedSongs isEqualToArray:(@[@5])] && got.karaokeLines.count == 2);
+        CHECK([terms isEqualToArray:(@[@"修煉愛情 JJ Lin", @"修煉愛情"])] && [askedSongs isEqualToArray:(@[@5])] && got.karaokeLines.count == 3);
         query.seconds = 0;   // no length to hold against a cover: a name that cannot be compared is not enough
         [terms removeAllObjects];
         got = [SGLyricsResult new];
         SGQQMusicAsk(query, ^(SGLyricsResult *result) { got = result; });
         CHECK(!got);
+
+
+        // KuWo: another title, another singer and a length 21 s off are passed over; the rest are
+        // tried closest in length first, and the lrclist is read as line timing, credits included
+        // in what is stripped. A refused answer (status 301) moves on to the next recording.
+        NSArray *kuwoSongs = @[
+            @{@"DC_TARGETID": @"11", @"SONGNAME": @"雨天", @"ARTIST": @"周杰伦", @"DURATION": @"269"},
+            @{@"DC_TARGETID": @"12", @"SONGNAME": @"晴天", @"ARTIST": @"Someone Else", @"DURATION": @"269"},
+            @{@"DC_TARGETID": @"13", @"SONGNAME": @"晴天", @"ARTIST": @"周杰伦", @"DURATION": @"290"},
+            @{@"MUSICRID": @"MUSIC_14", @"SONGNAME": @"晴天&nbsp;(Live)", @"ARTIST": @"周杰伦", @"DURATION": @"270"},
+            @{@"DC_TARGETID": @"15", @"SONGNAME": @"晴天", @"ARTIST": @"周杰伦", @"DURATION": @"265"},
+        ];
+        NSMutableArray<NSString *> *kuwoTried = [NSMutableArray array];
+        __block NSString *kuwoKeyword = nil;
+        sg_answer = ^id(NSURL *url, id body) {
+            if ([url.host isEqualToString:@"search.kuwo.cn"]) {
+                kuwoKeyword = param(url, @"all");
+                return @{@"abslist": kuwoSongs};
+            }
+            NSString *musicId = param(url, @"musicId");
+            [kuwoTried addObject:musicId];
+            if ([musicId isEqualToString:@"15"]) return @{@"status": @301, @"data": NSNull.null};
+            return @{@"status": @200, @"data": @{@"lrclist": @[
+                @{@"time": @"0.10", @"lineLyric": @"作词：某人"},
+                @{@"time": @"1.00", @"lineLyric": @"第一行"},
+                @{@"time": @"3.50", @"lineLyric": @"第二行"},
+            ]}};
+        };
+        query.title = @"晴天";
+        query.artist = @"周杰伦";
+        query.seconds = 269;
+        got = nil;
+        SGKuWoAsk(query, ^(SGLyricsResult *result) { got = result; });
+        CHECK([kuwoKeyword isEqualToString:@"周杰伦 晴天"] && [kuwoTried isEqualToArray:(@[@"15", @"14"])]);
+        CHECK(got.synced && !got.wordTimed && got.karaokeLines.count == 2 && got.karaokeLines[1].start == 3500);
+        CHECK(!SGKuWoResult(@{@"data": @{@"lrclist": @[]}}) && !SGKuWoResult(nil));
 
         // Lyricsfile: the spec's own example, two words timed to the end of each.
         NSArray<SGKaraokeLine *> *lf = SGLyricsfileLines(@"version: '1.0'\n\nmetadata:\n  title: 'Example Song'\n  artist: 'Example Artist'\n"

@@ -679,6 +679,7 @@ const char *const SGLanguage_pl[] = {
     "Keeps Karaoke going when iOS is low on memory, which may then close Spotify", "Karaoke działa dalej, gdy iOS brakuje pamięci, przez co system może zamknąć Spotify",
     "Keeps the vibrations going on the lock screen and in other apps, where iOS stops Spotify's own. The mod tells iOS which recording is playing, by its ISRC code from Apple Music's catalog (no sound leaves the phone), and iOS's own Music Haptics, the one Apple Music uses, plays Apple's haptic track for it.\n\nIt needs Settings > Accessibility > Music Haptics on, and only songs Apple has a haptic track for vibrate. While Spotify is open, Music Haptics above plays the others, if it is on.", "Podtrzymuje wibracje na ekranie blokady i w innych aplikacjach, gdzie iOS zatrzymuje wibracje Spotify. Mod informuje iOS, które nagranie jest odtwarzane, za pomocą kodu ISRC z katalogu Apple Music (żaden dźwięk nie opuszcza telefonu), a systemowa Haptyka muzyki, ta sama, której używa Apple Music, odtwarza dla niego ścieżkę haptyczną Apple.\n\nWymaga włączenia Ustawienia > Dostępność > Haptyka muzyki, a wibrują tylko utwory, dla których Apple ma ścieżkę haptyczną. Gdy Spotify jest otwarte, pozostałe odtwarza „Haptyka muzyki” powyżej, jeśli jest włączona.",
     "KuGou", "KuGou",
+    "KuWo", "KuWo",
     "L %ld", "L %ld",
     "Labs", "Eksperymenty",
     "Landscape app", "Aplikacja w poziomie",
